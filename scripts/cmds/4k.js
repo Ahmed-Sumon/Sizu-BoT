@@ -1,75 +1,105 @@
 const axios = require("axios");
 
-const mahmud = async () => {
-  const base = await axios.get("https://raw.githubusercontent.com/mahmudx7/HINATA/main/baseApiUrl.json");
-  return base.data.mahmud;
-};
+const API_CONFIG_URL = "https://raw.githubusercontent.com/xalmandevv/xalmanx210/refs/heads/main/apis.json";
+const API_KEY = "xalman-hub";
+let apiBaseUrl = null;
+let apiConfigRequest = null;
 
-/**
-* @author MahMUD
-* @author: do not delete it
-*/
+async function getApiBaseUrl() {
+  if (apiBaseUrl) return apiBaseUrl;
+
+  if (!apiConfigRequest) {
+    apiConfigRequest = axios
+      .get(API_CONFIG_URL, { timeout: 15000 })
+      .then(({ data }) => {
+        const baseUrl = data?.[API_KEY];
+
+        if (typeof baseUrl !== "string" || !baseUrl.trim()) {
+          throw new Error(`Missing API key in apis.json: ${API_KEY}`);
+        }
+
+        apiBaseUrl = baseUrl.replace(/\/+$/, "");
+        return apiBaseUrl;
+      })
+      .finally(() => {
+        apiConfigRequest = null;
+      });
+  }
+
+  return apiConfigRequest;
+}
+const fs = require("fs-extra");
+const path = require("path");
 
 module.exports = {
   config: {
     name: "4k",
-    version: "1.7",
-    author: "MahMUD",
-    countDown: 10,
+    aliases: ["upscale"],
+    version: "4.1",
+    author: "Inno Alt",
+    countDown: 15,
     role: 0,
-    category: "AI",
-    description: "Enhance or restore image quality using 4k AI.",
-    guide: {
-      en: "{pn} [url] or reply with image"
-    }
+    shortDescription: "AI Image Upscaler",
+    longDescription: "Reply to any image using the command and get 4k results",
+    category: "IMAGE",
+    guide: "{pn} reply to an image"
   },
 
-  onStart: async function ({ message, event, args }) {
-    
-    const obfuscatedAuthor = String.fromCharCode(77, 97, 104, 77, 85, 68); 
-    if (module.exports.config.author !== obfuscatedAuthor) {
-      return api.sendMessage("You are not authorized to change the author name.", event.threadID, event.messageID);
-    }
-    const startTime = Date.now();
-    let imgUrl;
+  onStart: async function ({ event, message }) {
+    const { messageReply, type } = event;
 
-    if (event.messageReply?.attachments?.[0]?.type === "photo") {
-      imgUrl = event.messageReply.attachments[0].url;
+    if (
+      type !== "message_reply" ||
+      !messageReply.attachments ||
+      messageReply.attachments[0].type !== "photo"
+    ) {
+      return message.reply("⚠️ Please reply to an image to upscale it to 4K.");
     }
 
-    else if (args[0]) {
-      imgUrl = args.join(" ");
-    }
+    const imageUrl = messageReply.attachments[0].url;
+    const cacheDir = path.join(__dirname, "cache");
+    const filePath = path.join(cacheDir, `upscale_${Date.now()}.png`);
 
-    if (!imgUrl) {
-      return message.reply("Baby, Please reply to an image or provide an image URL");
-    }
-  
-    const waitMsg = await message.reply("𝐋𝐨𝐚𝐝𝐢𝐧𝐠 𝟒𝐤 𝐢𝐦𝐚𝐠𝐞...𝐰𝐚𝐢𝐭 𝐛𝐚𝐛𝐲 <😘");
-    message.reaction("😘", event.messageID);
+    if (!fs.existsSync(cacheDir)) fs.mkdirSync(cacheDir, { recursive: true });
+
+    await message.reply("⏳ Processing your image to .. This may take a moment.");
 
     try {
-      
-      const apiUrl = `${await mahmud()}/api/hd?imgUrl=${encodeURIComponent(imgUrl)}`;
+      const UPSCALE_API = `${await getApiBaseUrl()}/api/upscale`;
 
-      const res = await axios.get(apiUrl, { responseType: "stream" });
-      if (waitMsg?.messageID) message.unsend(waitMsg.messageID);
+      const res = await axios.post(
+        UPSCALE_API,
+        { imageUrl: imageUrl },
+        {
+          responseType: "arraybuffer",
+          timeout: 300000
+        }
+      );
 
-      message.reaction("✅", event.messageID);
+      await fs.writeFile(filePath, Buffer.from(res.data));
 
-      const processTime = ((Date.now() - startTime) / 1000).toFixed(2);
-
-      message.reply({
-        body: `✅ | 𝐇𝐞𝐫𝐞'𝐬 𝐲𝐨𝐮𝐫 𝟒𝐤 𝐢𝐦𝐚𝐠𝐞 𝐛𝐚𝐛𝐲`,
-        attachment: res.data
+      await message.reply({
+        body: "✅ нєяє ιѕ уσυя 4к вву 🥀",
+        attachment: fs.createReadStream(filePath)
       });
 
-    } catch (error) {
-  
-      if (waitMsg?.messageID) message.unsend(waitMsg.messageID);
+      setTimeout(() => {
+        if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+      }, 5000);
 
-      message.reaction("❎", event.messageID);
-      message.reply(`🥹error baby, contact MahMUD.`);
+    } catch (err) {
+      console.error("UPSCALE ERROR:", err);
+
+      let errorMsg = "❌ Upscale service is currently unavailable.";
+      if (err.code === "ECONNABORTED") {
+        errorMsg = "❌ Server timeout: The image processing took too long.";
+      } else if (err.response) {
+        errorMsg = `❌ API Error: ${err.response.status} - ${err.response.statusText}`;
+      }
+
+      message.reply(errorMsg);
+
+      if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
     }
   }
 };
