@@ -1,68 +1,128 @@
-const axios = require("axios");
-const fs = require("fs-extra");
-const path = require("path");
-const https = require("https");
-
-function decode(b64) {
-  return Buffer.from(b64, "base64").toString("utf-8");
-}
-
-async function downloadImage(url, filePath) {
-  return new Promise((resolve, reject) => {
-    const file = fs.createWriteStream(filePath);
-    https.get(url, res => {
-      if (res.statusCode !== 200)
-        return reject(new Error(`Image fetch failed with status: ${res.statusCode}`));
-      res.pipe(file);
-      file.on("finish", () => file.close(resolve));
-    }).on("error", err => {
-      fs.unlink(filePath, () => reject(err));
-    });
-  });
-}
-
-const encodedUrl = "aHR0cHM6Ly9yYXNpbi1hcGlzLm9ucmVuZGVyLmNvbQ==";
-const encodedKey = "cnNfaGVpNTJjbTgtbzRvai11Y2ZjLTR2N2MtZzE=";
-
 module.exports = {
   config: {
     name: "needgf",
-    version: "3.0.1",
-    author: "MOHAMMAD AKASH",
-    countDown: 10,
-    role: 0,
-    shortDescription: "তোর Gf এর প্রোফাইল পিক দেখায় 😍",
-    longDescription: "সিঙ্গেলদের জন্য বিশেষ কমান্ড 💔 প্রতি বার নতুন সুন্দরী মেয়ের প্রোফাইল 😚",
+    aliases: ["gf", "girl"],
+    version: "3.0",
+    author: "Sumon",
+    shortDescription: "Random GF finder",
+    longDescription: "Randomly selects and mentions a female group member.",
     category: "fun",
+    guide: "{pn}needgf"
   },
 
-  onStart: async function ({ message, event }) {
+  onStart: async function ({ api, event }) {
     try {
-      const apiUrl = decode(encodedUrl);
-      const apiKey = decode(encodedKey);
-      const fullUrl = `${apiUrl}/api/rasin/gf?apikey=${apiKey}`;
-
-      const res = await axios.get(fullUrl);
-      const imgUrl = res.data?.data?.url;
-
-      if (!imgUrl)
-        return message.reply("⚠️ ছবি পাওয়া যায়নি ভাই 😭 আবার চেষ্টা করো!");
-
-      const imgPath = path.join(__dirname, "tmp", `${event.senderID}_gf.jpg`);
-      await downloadImage(imgUrl, imgPath);
-
-      const replyMsg = `🌸✨ আপনার ভাগ্য জেগেছে ভাই!\nএমন সুন্দরী গফ সবাই পায় না 💕\n👇 নিচে দেখুন আপনার গফের প্রোফাইল 😚`;
-
-      await message.reply({
-        body: replyMsg,
-        attachment: fs.createReadStream(imgPath)
+      // Group information
+      const threadInfo = await new Promise((resolve, reject) => {
+        api.getThreadInfo(event.threadID, (err, info) => {
+          if (err) return reject(err);
+          resolve(info);
+        });
       });
 
-      fs.unlinkSync(imgPath);
+      if (!threadInfo || !threadInfo.participantIDs) {
+        return api.sendMessage(
+          "❌ গ্রুপের Member List পাওয়া যায়নি!",
+          event.threadID
+        );
+      }
 
-    } catch (err) {
-      console.error("❌ Error:", err.message);
-      message.reply("⚠️ কিছু একটা গন্ডগোল হইছে ভাই 😭 পরে আবার চেষ্টা করো!");
+      // Bot এবং command sender বাদ
+      let members = threadInfo.participantIDs.filter(
+        id => id !== event.senderID &&
+              id !== api.getCurrentUserID()
+      );
+
+      if (!members.length) {
+        return api.sendMessage(
+          "❌ কোনো Member পাওয়া যায়নি!",
+          event.threadID
+        );
+      }
+
+      // Member information
+      const userInfo = await new Promise((resolve, reject) => {
+        api.getUserInfo(members, (err, info) => {
+          if (err) return reject(err);
+          resolve(info);
+        });
+      });
+
+      if (!userInfo) {
+        throw new Error("User information unavailable");
+      }
+
+      // Female member filter
+      const girls = members.filter(id => {
+        const user = userInfo[id];
+
+        if (!user || !user.gender) return false;
+
+        const gender = String(user.gender).toLowerCase();
+
+        return (
+          gender === "female" ||
+          gender === "f" ||
+          gender.includes("female")
+        );
+      });
+
+      if (!girls.length) {
+        return api.sendMessage(
+          "🥲 গ্রুপে Female Member খুঁজে পাওয়া গেল না!\n\nFacebook Profile Information-এ Gender দেখা যাচ্ছে কি না চেক করো।",
+          event.threadID
+        );
+      }
+
+      // Random girl selection
+      const girlID = girls[
+        Math.floor(Math.random() * girls.length)
+      ];
+
+      const girlName = userInfo[girlID].name || "Unknown";
+
+      const mentionTag = "@" + girlName;
+
+      // Final message
+      const message =
+`💗━━━━━━━━━━━━━━━━━━💗
+
+       💞 𝐍𝐄𝐄𝐃 𝐆𝐈𝐑𝐋 💞
+
+😎 এই নে তোর পছন্দের GF!
+
+👩🏻 𝐆𝐢𝐫𝐥 ➤ ${mentionTag}
+
+💌 𝐒𝐭𝐚𝐭𝐮𝐬 ➤ Single
+🌸 𝐌𝐨𝐨𝐝 ➤ Cute
+💖 𝐕𝐢𝐛𝐞 ➤ Premium
+
+🥰 এবার কথা বলা শুরু কর!
+
+💗━━━━━━━━━━━━━━━━━━💗
+
+       𝐏𝐨𝐰𝐞𝐫𝐞𝐝 𝐛𝐲 𝐒𝐔𝐌𝐎𝐍`;
+
+      return api.sendMessage(
+        {
+          body: message,
+          mentions: [
+            {
+              tag: mentionTag,
+              id: girlID
+            }
+          ]
+        },
+        event.threadID
+      );
+
+    } catch (error) {
+      console.error("NeedGF Error:", error);
+
+      return api.sendMessage(
+        "❌ সমস্যা হয়েছে!\nএকটু পরে আবার চেষ্টা করো।",
+        event.threadID
+      );
     }
   }
 };
