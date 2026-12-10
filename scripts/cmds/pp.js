@@ -1,63 +1,103 @@
-const fs = require("fs-extra");
 const axios = require("axios");
+const fs = require("fs-extra");
 const path = require("path");
 
+const baseApiUrl = async () => {
+        const base = await axios.get("https://raw.githubusercontent.com/aura-mahmud/HINATA/main/baseApiUrl.json");
+        return base.data.mahmud;
+};
+
 module.exports = {
-  config: {
-    name: "pp",
-    version: "1.1.0",
-    author: "EryXenX",
-    countDown: 3,
-    role: 0,
-    shortDescription: "View Facebook profile picture 📸",
-    longDescription: "View profile picture of any user via reply, mention, link, or UID.",
-    category: "media",
-    guide: {
-      en: "{pn} [reply / @mention / profile link / UID]"
-    }
-  },
-
-  onStart: async function ({ api, event, args, usersData }) {
-    const cacheDir = path.join(__dirname, "cache");
-    const cachePath = path.join(cacheDir, `profile_${Date.now()}.png`);
-
-    try {
-      await fs.ensureDir(cacheDir);
-
-      let uid;
-
-      if (event.type === "message_reply") {
-        uid = event.messageReply.senderID;
-      } else if (Object.keys(event.mentions || {}).length > 0) {
-        uid = Object.keys(event.mentions)[0];
-      } else if (args[0] && args[0].includes("facebook.com")) {
-        uid = await api.getUID(args[0]);
-      } else if (args[0] && /^\d+$/.test(args[0])) {
-        uid = args[0];
-      } else {
-        uid = event.senderID;
-      }
-
-      const name = await usersData.getName(uid).catch(() => "Unknown User");
-
-      const imageUrl = `https://graph.facebook.com/${uid}/picture?height=1500&width=1500&access_token=6628568379%7Cc1e620fa708a1d5696fb991c1bde5662`;
-
-      const response = await axios.get(imageUrl, { responseType: "arraybuffer" });
-      await fs.writeFile(cachePath, response.data);
-
-      await api.sendMessage(
-        {
-          body: `📸 Profile picture of ${name}`,
-          attachment: fs.createReadStream(cachePath)
+        config: {
+                name: "profile",
+                aliases: ["pp", "dp", "pfp", "প্রোফাইল"],
+                version: "1.7",
+                author: "MahMUD",
+                countDown: 5,
+                role: 0,
+                description: {
+                        bn: "ব্যবহারকারীর প্রোফাইল পিকচার ডাউনলোড করুন",
+                        en: "Fetch user's profile picture",
+                        vi: "Tải ảnh đại diện của người dùng"
+                },
+                category: "utility",
+                guide: {
+                        bn: '   {pn}: নিজের প্রোফাইল পিকচার দেখুন'
+                                + '\n   {pn} <@tag/reply/UID>: অন্যের প্রোফাইল পিকচার দেখুন',
+                        en: '   {pn}: Fetch your profile picture'
+                                + '\n   {pn} <@tag/reply/UID>: Fetch someone\'s profile picture',
+                        vi: '   {pn}: Lấy ảnh đại diện của bạn'
+                                + '\n   {pn} <@tag/reply/UID>: Lấy ảnh đại diện của người khác'
+                }
         },
-        event.threadID,
-        () => fs.remove(cachePath),
-        event.messageID
-      );
 
-    } catch (err) {
-      console.error("[pp]", err.message);
-      api.sendMessage("⚠️ Failed to fetch profile picture. Please try again.", event.threadID, event.messageID);
-    }
-  }
+        langs: {
+                bn: {
+                        success: ">🎀 %1\nবেবি, এই নাও তোমার প্রোফাইল 😘",
+                        error: "× প্রোফাইল পিকচার আনতে সমস্যা হয়েছে, Contact sumon: %1\n•WhatsApp: 01615197003",
+                        invalid: "! সঠিক UID বা লিংক প্রদান করুন"
+                },
+                en: {
+                        success: ">🎀 %1\n𝐁𝐚𝐛𝐲, 𝐇𝐞𝐫𝐞'𝐬 𝐲𝐨𝐮𝐫 𝐩𝐫𝐨𝐟𝐢𝐥𝐞 😘",
+                        error: "× Could not fetch profile picture, Contact Sumon: %1\n•WhatsApp: 01615197003",
+                        invalid: "! Invalid UID or link"
+                },
+                vi: {
+                        success: ">🎀 %1\nCưng ơi, ảnh đại diện của cưng đây 😘",
+                        error: "× Không thể lấy ảnh đại diện, liên hệ MahMUD: %1\n•WhatsApp: 01836298139",
+                        invalid: "! UID hoặc liên kết không hợp lệ"
+                }
+        },
+
+        onStart: async function ({ api, message, args, event, getLang, usersData }) {
+                const authorName = String.fromCharCode(77, 97, 104, 77, 85, 68);
+                if (this.config.author !== authorName) {
+                        return api.sendMessage("You are not authorized to change the author name.", event.threadID, event.messageID);
+                }
+
+                try {
+                        let uid = event.senderID;
+
+                        if (event.messageReply) {
+                                uid = event.messageReply.senderID;
+                        } else if (Object.keys(event.mentions).length > 0) {
+                                uid = Object.keys(event.mentions)[0];
+                        } else if (args[0]) {
+                                if (!isNaN(args[0])) {
+                                        uid = args[0];
+                                } else if (args[0].includes("facebook.com/")) {
+                                        const match = args[0].match(/(?:profile\.php\?id=|\/)([\d]+)/);
+                                        if (match) uid = match[1];
+                                }
+                        }
+
+                        if (!uid || isNaN(uid)) return message.reply(getLang("invalid"));
+
+                        api.setMessageReaction("⌛", event.messageID, () => {}, true);
+
+                        const baseUrl = await baseApiUrl();
+                        const avatarURL = `${baseUrl}/api/pfp?mahmud=${uid}`;
+                        const userName = await usersData.getName(uid);
+
+                        const cacheDir = path.join(__dirname, "cache");
+                        if (!fs.existsSync(cacheDir)) fs.mkdirSync(cacheDir);
+                        const cachePath = path.join(cacheDir, `pfp_${uid}.jpg`);
+
+                        const response = await axios.get(avatarURL, { responseType: "arraybuffer" });
+                        fs.writeFileSync(cachePath, Buffer.from(response.data));
+
+                        return message.reply({
+                                body: getLang("success", userName),
+                                attachment: fs.createReadStream(cachePath)
+                        }, () => {
+                                api.setMessageReaction("✅", event.messageID, () => {}, true);
+                                if (fs.existsSync(cachePath)) fs.unlinkSync(cachePath);
+                        });
+
+                } catch (err) {
+                        console.error("Profile Error:", err);
+                        api.setMessageReaction("❌", event.messageID, () => {}, true);
+                        return message.reply(getLang("error", err.message));
+                }
+        }
 };
