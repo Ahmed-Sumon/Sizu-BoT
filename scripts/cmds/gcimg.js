@@ -1,113 +1,113 @@
 const axios = require("axios");
+const fs = require("fs-extra");
 const path = require("path");
-
-const baseApiUrl = async () => {
-  const base = await axios.get("https://raw.githubusercontent.com/Mostakim0978/D1PT0/refs/heads/main/baseApiUrl.json");
-  return base.data.api;
-};
-
-async function getAvatarUrls(userIDs) {
-  const avatarURLs = [];
-  for (let userID of userIDs) {
-    try {
-      const avatar = await axios.get(
-        `https://graph.facebook.com/${userID}/picture?height=1500&width=1500&access_token=6628568379%7Cc1e620fa708a1d5696fb991c1bde5662`
-      );
-      avatarURLs.push(avatar.request.res.responseUrl);
-    } catch (err) {
-      avatarURLs.push("https://i.ibb.co/qk0bnY8/363492156-824459359287620-3125820102191295474-n-png-nc-cat-1-ccb-1-7-nc-sid-5f2048-nc-eui2-Ae-HIhi-I.png");
-    }
-  }
-  return avatarURLs;
-}
+const { createCanvas, loadImage } = require("canvas");
 
 module.exports = {
   config: {
     name: "gcimg",
-    aliases: ["gcimage", "grpimage"],
-    version: "1.1",
-    author: "nexo_here",
-    countDown: 5,
+    version: "1.0",
+    author: "Sumon",
     role: 0,
-    description: "Generate a styled group image with profile pictures",
-    category: "Ai-Image",
-    guide: "{pn} [--color white] [--bgcolor black] [--admincolor red] [--membercolor cyan] [--groupBorder lime] [--glow true]"
+    countDown: 15,
+    category: "fun",
+    shortDescription: "All group members PP in one photo",
+    guide: "{pn}"
   },
 
-  onStart: async function ({ api, args, event, message }) {
-    try {
-      let textColor = "white";
-      let bgColor = null;
-      let adminColor = "yellow";
-      let memberColor = "cyan";
-      let borderColor = "lime";
-      let glow = false;
+  onStart: async function ({ api, event }) {
+    const file = path.join(__dirname, "cache", `gcimg_${event.threadID}.png`);
 
-      for (let i = 0; i < args.length; i++) {
-        switch (args[i]) {
-          case "--color":
-            textColor = args[i + 1];
-            i++;
-            break;
-          case "--bgcolor":
-            bgColor = args[i + 1];
-            i++;
-            break;
-          case "--admincolor":
-            adminColor = args[i + 1];
-            i++;
-            break;
-          case "--membercolor":
-            memberColor = args[i + 1];
-            i++;
-            break;
-          case "--groupBorder":
-            borderColor = args[i + 1];
-            i++;
-            break;
-          case "--glow":
-            glow = args[i + 1]?.toLowerCase() === "true";
-            i++;
-            break;
-        }
+    try {
+      await fs.ensureDir(path.dirname(file));
+
+      const info = await api.getThreadInfo(event.threadID);
+      const members = info.userInfo || [];
+      const ids = info.participantIDs || members.map(m => m.id);
+
+      const profiles = [];
+
+      for (const id of ids) {
+        try {
+          const data = await api.getUserInfo(id);
+          const url = data[id]?.thumbSrc || data[id]?.profileUrl;
+
+          if (url) {
+            const response = await axios.get(url, {
+              responseType: "arraybuffer",
+              timeout: 10000
+            });
+            profiles.push(await loadImage(response.data));
+          }
+        } catch (e) {}
       }
 
-      const threadInfo = await api.getThreadInfo(event.threadID);
-      const participantIDs = threadInfo.participantIDs;
-      const adminIDs = threadInfo.adminIDs.map(admin => admin.id);
+      if (!profiles.length) {
+        throw new Error("No profile pictures found");
+      }
 
-      const memberAvatars = await getAvatarUrls(participantIDs);
-      const adminAvatars = await getAvatarUrls(adminIDs);
+      const size = 120;
+      const gap = 8;
+      const padding = 25;
+      const columns = 7;
+      const rows = Math.ceil(profiles.length / columns);
 
-      const payload = {
-        groupName: threadInfo.threadName,
-        groupPhotoURL: threadInfo.imageSrc,
-        memberURLs: memberAvatars,
-        adminURLs: adminAvatars,
-        color: textColor,
-        bgcolor: bgColor,
-        admincolor: adminColor,
-        membercolor: memberColor,
-        groupborderColor: borderColor,
-        glow
-      };
+      const width = padding * 2 + columns * (size + gap) - gap;
+      const height = padding * 2 + rows * (size + gap) - gap + 70;
 
-      const waitMsg = await message.reply("🛠️ | Generating group image, please wait...");
-      api.setMessageReaction("⏳", event.messageID, () => {}, true);
+      const canvas = createCanvas(width, height);
+      const ctx = canvas.getContext("2d");
 
-      const response = await axios.post(`${await baseApiUrl()}/gcimg`, payload, { responseType: "stream" });
+      const bg = ctx.createLinearGradient(0, 0, width, height);
+      bg.addColorStop(0, "#080d25");
+      bg.addColorStop(1, "#25104a");
 
-      message.unsend(waitMsg.messageID);
-      api.setMessageReaction("✅", event.messageID, () => {}, true);
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, width, height);
 
-      return message.reply({
-        body: "✨ | Here's your group image:",
-        attachment: response.data
+      profiles.forEach((img, i) => {
+        const x = padding + (i % columns) * (size + gap);
+        const y = padding + Math.floor(i / columns) * (size + gap);
+
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(x + size / 2, y + size / 2, size / 2, 0, Math.PI * 2);
+        ctx.clip();
+        ctx.drawImage(img, x, y, size, size);
+        ctx.restore();
+
+        ctx.strokeStyle = "#00d9ff";
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.arc(x + size / 2, y + size / 2, size / 2, 0, Math.PI * 2);
+        ctx.stroke();
       });
 
-    } catch (err) {
-      console.error("[gcimg] Error:", err);
-      return message.reply(`❌ | An error occurred: ${err.message}`);
+      ctx.fillStyle = "#00d9ff";
+      ctx.font = "bold 24px Arial";
+      ctx.textAlign = "center";
+      ctx.fillText("GROUP PHOTO", width / 2, height - 18);
+
+      await fs.writeFile(file, canvas.toBuffer("image/png"));
+
+      return api.sendMessage(
+        {
+          body: `💙 GROUP PP COLLECTION\n👥 ${profiles.length} Profile Pictures`,
+          attachment: fs.createReadStream(file)
+        },
+        event.threadID,
+        () => fs.unlink(file).catch(() => {}),
+        event.messageID
+      );
+
+    } catch (error) {
+      console.error(error);
+
+      return api.sendMessage(
+        "❌ Group photo তৈরি করা যায়নি!\nআমার বসের সাথে যোগাযোগ করো: 01615197003",
+        event.threadID,
+        event.messageID
+      );
     }
   }
 };
