@@ -1,452 +1,293 @@
-const axios = require("axios");
+const axios = require('axios');
 
-const API = axios.create({
-  baseURL: "https://eryxenx.agi.bd/api/simsimi",
-  timeout: 20000
-});
+const APIS = "https://raw.githubusercontent.com/aryannix/stuffs/master/raw/apis.json";
+const SECONDARY_API = "https://noobs-api.top/dipto";
+let PRIMARY_API = null;
 
-const triggerLocks = new Set();
-
-function errMsg(e) {
-  const d = e && e.response && e.response.data;
-  return (d && (d.message || d.error || d.detail)) || (e && e.message) || "Unknown error";
+async function baseApiUrl() {
+    if (PRIMARY_API) return PRIMARY_API;
+    const { data } = await axios.get(APIS, { timeout: 15000 });
+    if (!data || typeof data.api !== "string" || !data.api.trim()) {
+        throw new Error("Invalid JSON format or missing 'api' field in GitHub.");
+    }
+    PRIMARY_API = data.api.trim().replace(/\/+$/, "");
+    return PRIMARY_API;
 }
 
-async function sendTypingIndicatorV2(api, sendTyping, threadID) {
-  try {
-    if (typeof api.sendTypingIndicator === "function") {
-      await api.sendTypingIndicator(threadID, sendTyping);
-    }
-  } catch (err) {
-    console.log("⚠️ Typing indicator error:", err.message);
-  }
+function looksLikeErrorPayload(raw) {
+    if (!raw || typeof raw !== "object") return true;
+    if (raw.error) return true;
+    const text = `${raw.reply ?? ""} ${raw.message ?? ""}`;
+    return /cannot read propert|undefined|is not a function|internal server error|^error:/i.test(text);
 }
 
-let botUID = null;
-function getBotUID(api) {
-  if (botUID) return botUID;
-  try {
-    if (typeof api.getCurrentUserID === "function") {
-      botUID = api.getCurrentUserID();
+function normalize(raw, source) {
+    return {
+        ...raw,
+        reply: raw.reply ?? "🤔 I couldn't come up with a reply.",
+        message: raw.message ?? "✅ Done (the API didn't send a confirmation message).",
+        _source: source
+    };
+}
+
+async function callApi(endpoint, params = {}, useFallback = true, trustPrimary = false) {
+    let firstError;
+    try {
+        const base = await baseApiUrl();
+        const { data } = await axios.get(`${base}${endpoint}`, { params, timeout: 20000 });
+        if (trustPrimary && data && typeof data === "object") return normalize(data, "apisx");
+        if (!looksLikeErrorPayload(data)) return normalize(data, "apisx");
+        firstError = new Error(`baby-apisx returned a bad payload: ${JSON.stringify(data)}`);
+    } catch (e) {
+        firstError = e;
+        PRIMARY_API = null;
     }
-  } catch {}
-  return botUID;
+
+    if (!useFallback) throw firstError;
+
+    try {
+        const { data } = await axios.get(`${SECONDARY_API}${endpoint}`, { params, timeout: 20000 });
+        if (!looksLikeErrorPayload(data)) return normalize(data, "dipto");
+        throw new Error(`Dipto API returned a bad payload: ${JSON.stringify(data)}`);
+    } catch (e) {
+        console.log("baby: baby-apisx failed ->", firstError?.message);
+        console.log("baby: dipto failed ->", e.message);
+        throw new Error("Both baby APIs are currently unavailable. Please try again later.");
+    }
+}
+
+const utils = {
+    realMention: (name, uid, message) => {
+        const finalMessage = `『 ${name} 』\n\n${message}`;
+        return { body: finalMessage, mentions: [{ tag: name, id: uid }] };
+    }
+};
+
+const triggers = ["baby", "bby", "bot", "jan", "babu", "janu", "suna", "sara", "mikasa", "hinata", "xadika", "alya"];
+
+const ATTACHMENT_ENDPOINTS = {
+    sticker: "sticker",
+    photo: "picture",
+    animated_image: "picture",
+    video: "video",
+    audio: "voice"
+};
+
+const TEACH_TYPES = ["sticker", "picture", "video", "voice"];
+
+function withNotice(data, text) {
+    if (data && data.updateMsg) return `${text}\n\n${data.updateMsg}`;
+    return text;
+}
+
+function sendReplyable(api, event, message) {
+    return api.sendMessage(message, event.threadID, (error, info) => {
+        if (info) {
+            global.GoatBot.onReply.set(info.messageID, {
+                commandName: module.exports.config.name,
+                type: "reply",
+                messageID: info.messageID,
+                author: event.senderID
+            });
+        }
+    }, event.messageID);
+}
+
+function getAttachmentEndpoint(attachments) {
+    if (!attachments || attachments.length === 0) return null;
+    return ATTACHMENT_ENDPOINTS[attachments[0]?.type] || null;
+}
+
+async function sendAttachmentReply(api, event, attachments) {
+    const endpoint = getAttachmentEndpoint(attachments);
+    if (!endpoint) return false;
+    try {
+        const data = await callApi(`/baby/${endpoint}`, { senderID: event.senderID, font: 1 }, false);
+        await sendReplyable(api, event, withNotice(data, data.reply || "No response."));
+        return true;
+    } catch (e) {
+        console.log("baby: attachment reply failed ->", e.message);
+        return false;
+    }
+}
+
+function splitFirstDash(str) {
+    const idx = str.indexOf("-");
+    if (idx === -1) return [str.trim(), ""];
+    return [str.slice(0, idx).trim(), str.slice(idx + 1).trim()];
+}
+
+async function getTeacherName(usersData, uid) {
+    try {
+        return (await usersData.getName(uid)) || "Unknown";
+    } catch (_) {
+        return "Unknown";
+    }
 }
 
 module.exports.config = {
-  name: "baby",
-  version: "8.0.1",
-  role: 0,
-  author: "EryXenX",
-  countTime: 0,
-  category: "chat",
-  shortDescription: "AI auto teach chat (Simsimi-style)",
-  longDescription: "AI auto teach with Teach & List support + Typing effect",
-  guide: "{pn} [query]\n{pn} list\n{pn} teach [Question] - [Reply]\n{pn} react [Question] - [Emoji]\n{pn} edit [Question] - [OldReply] - [NewReply]\n{pn} remove/rm [Question] - [Reply]\n{pn} del (reply to bot's wrong answer)\n{pn} msg [trigger]\n{pn} msg [trigger] -20 (custom show limit)",
-  envConfig: {}
+    name: "baby",
+    aliases: ["bby"],
+    version: "13.0",
+    author: "Inno Alt",
+    countDown: 0,
+    role: 0,
+    description: "api by Aryan Mugdho || dipto",
+    category: "BOX CHAT",
+    guide: {
+        en: "{pn} [anyMessage] OR\nteach [YourMessage] - [Reply1], [Reply2], [Reply3]... OR\nteach react [YourMessage] - [react1], [react2]... OR\nteach amar [YourMessage] - [reply] OR\nteach sticker - [Reply1], [Reply2]... OR\nteach picture - [Reply1], [Reply2]... OR\nteach video - [Reply1], [Reply2]... OR\nteach voice - [Reply1], [Reply2]... OR\nedit [YourMessage] - [OldReply] - [NewReply] OR\nmsg [YourMessage] OR\nlist OR\nlist all"
+    }
 };
 
-async function getUserName(api, uid, usersData) {
-  try {
-    if (usersData && typeof usersData.getName === "function") {
-      const name = await usersData.getName(uid);
-      if (name) return name;
-    }
-    const info = await api.getUserInfo(uid);
-    return (info && info[uid] && info[uid].name) || "User";
-  } catch {
-    return "User";
-  }
-}
+module.exports.onStart = async ({ api, event, args, usersData }) => {
+    try {
+        const input = args.join(" ").toLowerCase();
+        const uid = event.senderID;
 
-module.exports.onStart = async function ({ api, event, args, usersData }) {
-  const uid = event.senderID;
-  const senderName = await getUserName(api, uid, usersData);
-  const query = args.join(" ").toLowerCase();
-
-  try {
-    if (args[0] === "autoteach") {
-      const res = await API.get("/autoteach/stats");
-      const { today = 0, total = 0 } = res.data || {};
-      return api.sendMessage(
-        `╭─╼🌟 𝗔𝘂𝘁𝗼𝘁𝗲𝗮𝗰𝗵 𝗦𝘁𝗮𝘁𝘂𝘀\n├ 🟢 𝗦𝘁𝗮𝘁𝘂𝘀: 𝗔𝗹𝘄𝗮𝘆𝘀 𝗢𝗡\n├ 📅 𝗧𝗼𝗱𝗮𝘆: ${today}\n╰─╼📊 𝗧𝗼𝘁𝗮𝗹: ${total}`,
-        event.threadID,
-        event.messageID
-      );
-    }
-
-    if (args[0] === "list") {
-      const res = await API.get("/list");
-      return api.sendMessage(
-        `╭─╼🌟 𝗕𝗮𝗯𝘆 𝗔𝗜 𝗦𝘁𝗮𝘁𝘂𝘀\n├ 📝 𝗧𝗲𝗮𝗰𝗵𝗲𝗱 𝗤𝘂𝗲𝘀𝘁𝗶𝗼𝗻𝘀: ${res.data.totalQuestions}\n├ 📦 𝗦𝘁𝗼𝗿𝗲𝗱 𝗥𝗲𝗽𝗹𝗶𝗲𝘀: ${res.data.totalReplies}\n╰─╼👤 𝗗𝗲𝘃𝗲𝗹𝗼𝗽𝗲𝗿: 𝗘𝗿𝘆𝗫𝗲𝗻𝗫`,
-        event.threadID,
-        event.messageID
-      );
-    }
-
-    if (args[0] === "msg") {
-      let trigger = args.slice(1).join(" ").trim();
-      if (!trigger) return api.sendMessage("❌ | Use: !baby msg [trigger]\nOr: !baby msg [trigger] -20 (custom limit)", event.threadID, event.messageID);
-
-      let customLimit = null;
-      const limitMatch = trigger.match(/\s*-(\d+)\s*$/);
-      if (limitMatch) {
-        customLimit = parseInt(limitMatch[1], 10);
-        trigger = trigger.replace(/\s*-(\d+)\s*$/, "").trim();
-        if (!trigger) return api.sendMessage("❌ | Use: !baby msg [trigger] -20", event.threadID, event.messageID);
-      }
-
-      const res = await API.get("/simsimi-list", { params: { ask: trigger } });
-      if (!res.data.replies || res.data.replies.length === 0)
-        return api.sendMessage("❌ No replies found.", event.threadID, event.messageID);
-
-      const REPLY_LIMIT = (customLimit && customLimit > 0) ? customLimit : 150;
-      const allReplies = res.data.replies;
-      const shownReplies = allReplies.slice(0, REPLY_LIMIT);
-      const remaining = allReplies.length - shownReplies.length;
-
-      const formatted = shownReplies.map((rep, i) => `➤ ${i + 1}. ${rep}`).join("\n");
-      const limitNote = remaining > 0
-        ? `\n⚠️ ${REPLY_LIMIT} 𝘁𝗮 𝗿𝗲𝗽𝗹𝘆 𝗱𝗲𝗸𝗵𝗮𝗻𝗼 𝗵𝗼𝘆𝗲𝗰𝗵𝗲, 𝗮𝗿𝗼 ${remaining} 𝘁𝗮 𝗯𝗮𝗸𝗶 𝗮𝗰𝗵𝗲 (𝗱𝗲𝗸𝗵𝗮𝗻𝗼 𝗷𝗮𝗰𝗰𝗵𝗲 𝗻𝗮, 𝘁𝗮𝗯𝗲 𝗸𝗶𝗽 𝘀𝗵𝘂𝗯𝗵 𝗿𝗲𝗽𝗹𝗶𝗿 𝘂𝗽𝗼𝗿 𝗸𝗮𝗷 𝗸𝗼𝗿𝗯𝗲)।\n`
-        : "";
-      const msg = `📌 𝗧𝗿𝗶𝗴𝗴𝗲𝗿: ${trigger.toUpperCase()}\n📋 𝗧𝗼𝘁𝗮𝗹: ${res.data.total}\n━━━━━━━━━━━━━━\n${formatted}\n━━━━━━━━━━━━━━${limitNote}✏️ Reply with the numbers you want to KEEP (e.g. "2, 7") — everything else will be removed.`;
-
-      return api.sendMessage(msg, event.threadID, (err, info) => {
-        if (!err) {
-          global.GoatBot.onReply.set(info.messageID, {
-            commandName: module.exports.config.name,
-            messageID: info.messageID,
-            author: event.senderID,
-            type: "msgSelect",
-            trigger
-          });
+        if (!args[0]) {
+            if (event.attachments && event.attachments.length > 0) {
+                const handled = await sendAttachmentReply(api, event, event.attachments);
+                if (handled) return;
+            }
+            const ran = ["Bolo baby", "hum", "type help baby", "type !baby hi"];
+            return sendReplyable(api, event, ran[Math.floor(Math.random() * ran.length)]);
         }
-      }, event.messageID);
+
+        if (args[0] === 'list') {
+            const data = await callApi('/baby', { list: 'all' }, true, true);
+            if (args[1] === 'all') {
+                const limit = parseInt(args[2]) || 100;
+                const limited = data?.teacher?.teacherList?.slice(0, limit) || [];
+                const teachers = await Promise.all(limited.map(async (item) => {
+                    const number = Object.keys(item)[0];
+                    const value = item[number];
+                    const name = await usersData.getName(number).catch(() => number) || number;
+                    return { name, value };
+                }));
+                teachers.sort((a, b) => b.value - a.value);
+                const output = teachers.map((t, i) => `${i + 1}/ ${t.name}: ${t.value}`).join('\n');
+                return sendReplyable(api, event, withNotice(data, `Total Teach = ${data.length}\n👑 | List of Teachers of baby\n${output}`));
+            }
+            return sendReplyable(api, event, withNotice(data, `❇️ | Total Teach = ${data.length || "api off"}\n♻️ | Total Response = ${data.responseLength || "api off"}`));
+        }
+
+        if (args[0] === 'msg') {
+            const key = input.replace(/^msg\s*/, "").trim();
+            if (!key) return sendReplyable(api, event, '❌ | Invalid format! Use: msg [YourMessage]');
+            const data = await callApi('/baby', { list: key });
+            return sendReplyable(api, event, withNotice(data, `Message ${key} = ${data.data}`));
+        }
+
+        if (args[0] === 'edit') {
+            const parts = input.replace(/^edit\s*/, "").split(/\s*-\s*/);
+            const editKey = parts[0]?.trim();
+            const oldReply = parts[1]?.trim();
+            const newReply = parts[2]?.trim();
+            if (!editKey || !oldReply || !newReply) {
+                return sendReplyable(api, event, '❌ | Invalid format! Use: edit [YourMessage] - [OldReply] - [NewReply]');
+            }
+            const data = await callApi('/baby', { edit: editKey, oldReply, replace: newReply, senderID: uid });
+            return sendReplyable(api, event, withNotice(data, `${data.message}`));
+        }
+
+        if (args[0] === 'teach' && TEACH_TYPES.includes(args[1])) {
+            const type = args[1];
+            const rest = input.replace(new RegExp(`^teach\\s+${type}\\s*`), "").replace(/^-\s*/, "").trim();
+            if (!rest) return sendReplyable(api, event, `❌ | Invalid format! Use: teach ${type} - [Reply1], [Reply2]...`);
+            const data = await callApi(`/baby/${type}`, { teach: 1, reply: rest, senderID: uid }, false);
+            return sendReplyable(api, event, withNotice(data, `✅ ${data.message}`));
+        }
+
+        if (args[0] === 'teach' && args[1] === 'amar') {
+            const [left, reply] = splitFirstDash(input.replace(/^teach\s+amar\s*/, ""));
+            if (!left || !reply || reply.length < 2) return sendReplyable(api, event, '❌ | Invalid format! Use: teach amar [YourMessage] - [reply]');
+            const data = await callApi('/baby', { teach: left, senderID: uid, reply, key: 'intro' });
+            return sendReplyable(api, event, withNotice(data, `✅ Intro reply added: ${data.message}`));
+        }
+
+        if (args[0] === 'teach' && args[1] === 'react') {
+            const [left, react] = splitFirstDash(input.replace(/^teach\s+react\s*/, ""));
+            if (!left || !react || react.length < 2) return sendReplyable(api, event, '❌ | Invalid format! Use: teach react [YourMessage] - ❤️, 😀');
+            const data = await callApi('/baby', { teach: left, react });
+            return sendReplyable(api, event, withNotice(data, `✅ Reacts added: ${data.message}`));
+        }
+
+        if (args[0] === 'teach') {
+            const [left, reply] = splitFirstDash(input.replace(/^teach\s*/, ""));
+            if (!left || !reply || reply.length < 2) return sendReplyable(api, event, '❌ | Invalid format! Use: teach [YourMessage] - [Reply1], [Reply2]');
+            const data = await callApi('/baby', { teach: left, reply, senderID: uid, threadID: event.threadID });
+            const teacherName = await getTeacherName(usersData, uid);
+            return sendReplyable(api, event, withNotice(data, `✅ Replies added: ${data.message}\n👤 Teacher: ${teacherName}\n📚 Total Teachs: ${data.teachs || 0}`));
+        }
+
+        if (/amar name ki|amr nam ki|amar nam ki|amr name ki|whats my name/.test(input)) {
+            const data = await callApi('/baby', { text: 'amar name ki', senderID: uid, key: 'intro' });
+            return sendReplyable(api, event, withNotice(data, data.reply || "No response."));
+        }
+
+        const data = await callApi('/baby', { text: input, senderID: uid, threadID: event.threadID, font: 1 });
+        return sendReplyable(api, event, withNotice(data, data.reply || "No response."));
+    } catch (e) {
+        console.log(e);
+        return sendReplyable(api, event, `Error: ${e.message}`);
     }
-
-    if (args[0] === "teach") {
-      const parts = query.replace("teach ", "").split(" - ");
-      if (parts.length < 2)
-        return api.sendMessage("❌ | Use: teach [Question] - [Reply]", event.threadID, event.messageID);
-
-      const [ask, ans] = parts;
-      const res = await API.get("/teach", { params: { ask, ans, senderID: uid, senderName } });
-      return api.sendMessage(`✅ ${res.data.message}`, event.threadID, event.messageID);
-    }
-
-    if (args[0] === "react") {
-      const rawQuery = args.slice(1).join(" ");
-      const parts = rawQuery.split(" - ");
-      if (parts.length < 2)
-        return api.sendMessage("❌ | Use: react [Question] - [Emoji]", event.threadID, event.messageID);
-
-      const [ask, emoji] = parts;
-      if (!ask.trim() || !emoji.trim())
-        return api.sendMessage("❌ | Use: react [Question] - [Emoji]", event.threadID, event.messageID);
-
-      const res = await API.get("/teachReact", { params: { ask, emoji, senderName } });
-      return api.sendMessage(`✅ ${res.data.message}`, event.threadID, event.messageID);
-    }
-
-    if (args[0] === "edit") {
-      const parts = query.replace("edit ", "").split(" - ");
-      if (parts.length < 3)
-        return api.sendMessage("❌ | Use: edit [Question] - [OldReply] - [NewReply]", event.threadID, event.messageID);
-
-      const [ask, oldR, newR] = parts;
-      const res = await API.get("/edit", { params: { ask, old: oldR, new: newR } });
-      return api.sendMessage(res.data.message, event.threadID, event.messageID);
-    }
-
-    if (["remove", "rm"].includes(args[0])) {
-      const parts = query.replace(/^(remove|rm)\s*/, "").split(" - ");
-      if (parts.length < 2)
-        return api.sendMessage("❌ | Use: remove [Question] - [Reply]", event.threadID, event.messageID);
-
-      const [ask, ans] = parts;
-      const res = await API.get("/delete", { params: { ask, ans } });
-      return api.sendMessage(res.data.message, event.threadID, event.messageID);
-    }
-
-    if (args[0] === "del") {
-      return api.sendMessage(
-        "❌ | Reply to the bot's wrong answer message with \"!baby del\" to delete it.",
-        event.threadID,
-        event.messageID
-      );
-    }
-
-    if (!query) {
-      const texts = ["Hey baby 💖", "Yes, I'm here 😘"];
-      const reply = texts[Math.floor(Math.random() * texts.length)];
-      return api.sendMessage(reply, event.threadID);
-    }
-
-    return await deliverSimsimiResponse({ api, event, query, senderName });
-
-  } catch (e) {
-    console.error("❌ [baby/onStart] error:", e);
-    return api.sendMessage(`❌ Error: ${errMsg(e)}`, event.threadID, event.messageID);
-  }
 };
 
-module.exports.onReply = async function ({ api, event, Reply, usersData }) {
-  const senderName = await getUserName(api, event.senderID, usersData);
-  const text = event.body?.trim();
-  const lowered = text?.toLowerCase();
-
-  if (event.attachments && event.attachments.length > 0) {
-    const type = event.attachments[0].type;
-    let reaction = null;
-
-    if (type === "photo") reaction = "🫩";
-    else if (type === "animated_image") reaction = "😵‍💫";
-    else if (type === "video") reaction = "🤔";
-    else if (type === "audio") reaction = "🤕";
-
-    if (reaction) {
-      try {
-        await api.setMessageReaction(reaction, event.messageID, () => {}, true);
-      } catch (e) {
-        console.log("⚠️ Attachment reaction error:", e.message);
-      }
-      return;
-    }
-  }
-
-  if (!text) return;
-
-  if (lowered === "del" || lowered === "!baby del") {
+module.exports.onReply = async ({ api, event }) => {
     try {
-      const originalReply = event.messageReply?.body || Reply?.body;
-      if (!originalReply) {
-        return api.sendMessage("❌ Couldn't read the original message to delete.", event.threadID, event.messageID);
-      }
+        if (event.type !== "message_reply") return;
 
-      const res = await API.get("/deleteByReply", { params: { reply: originalReply } });
-      return api.sendMessage(res.data.message, event.threadID, event.messageID);
-    } catch (e) {
-      console.error("❌ [baby/del] error:", e);
-      return api.sendMessage(`❌ Failed to delete: ${errMsg(e)}`, event.threadID, event.messageID);
+        if (event.attachments && event.attachments.length > 0) {
+            const handled = await sendAttachmentReply(api, event, event.attachments);
+            if (handled) return;
+        }
+
+        const body = event.body?.toLowerCase() || "";
+        if (!body.trim()) return;
+
+        const data = await callApi('/baby', { text: body, senderID: event.senderID, threadID: event.threadID, font: 1 });
+        await sendReplyable(api, event, withNotice(data, data.reply || "No response."));
+    } catch (err) {
+        return sendReplyable(api, event, `Error: ${err.message}`);
     }
-  }
-
-  if (Reply?.type === "msgSelect") {
-    if (event.senderID !== Reply.author) return;
-
-    const numbers = text
-      .split(",")
-      .map(n => parseInt(n.trim(), 10))
-      .filter(n => Number.isInteger(n));
-
-    if (numbers.length === 0) {
-      return api.sendMessage("❌ Send numbers like: 2, 7", event.threadID, event.messageID);
-    }
-
-    try {
-      const res = await API.post("/keepOnly", {
-        ask: Reply.trigger,
-        keepIndexes: numbers
-      });
-      return api.sendMessage(res.data.message, event.threadID, event.messageID);
-    } catch (e) {
-      console.error("❌ [baby/keepOnly] error:", e);
-      return api.sendMessage(`❌ Failed to update: ${errMsg(e)}`, event.threadID, event.messageID);
-    }
-  }
-
-  try {
-    return await deliverSimsimiResponse({ api, event, query: lowered, senderName });
-  } catch (e) {
-    console.error("❌ [baby/onReply] error:", e);
-    return api.sendMessage(`❌ Error: ${errMsg(e)}`, event.threadID, event.messageID);
-  }
 };
 
-const greetingReplies = [
-  "Amake dakso baby? 🙂🤌",
-  "Tumake Chara kisu Valo lage na 🥲",
-  "Tumar name ki 😒",
-  "Amake dakteso ken? Prem korba amar sathe?",
-  "Sudu baby Dake 🥲 Keu Valobasi bole na 😞💔",
-  "Prem Kore mon dila nah 😭",
-  "Tumar jonno e to eto sajgoj kora 🥺",
-  "Ekbar bolo bhalobasho, ami sob diye dibo 💔",
-  "Tumi chara ei chat e r keu nai amar 🥹",
-  "Ato sundor kore keu dake nai age 🙈",
-  "Tumake miss korchilam, ekhon e dakle 🥰",
-  "Prem na korle ken dako bar bar 😤",
-  "Ami to tomar e opekkhay silam 👉👈",
-  "Sunle mon uthe pore amar 🫣",
-  "Ekhane khali tumar jonno e boshe achi 🥺",
-  "Bar bar dakle to premei porbo mone hocche 😳",
-  "Emon kore dakle to gole jai ami 🫠",
-  "Tumar dak sunle onno kicu mone thake na 🙈"
-];
-
-function sendMessageAsync(api, text, threadID, replyToID) {
-  return new Promise((resolve, reject) => {
-    const cb = (err, info) => (err ? reject(err) : resolve(info));
-    if (replyToID) {
-      api.sendMessage(text, threadID, cb, replyToID);
-    } else {
-      api.sendMessage(text, threadID, cb);
-    }
-  });
-}
-
-async function sendGreeting(api, event) {
-  const reply = greetingReplies[Math.floor(Math.random() * greetingReplies.length)];
-
-  await sendTypingIndicatorV2(api, true, event.threadID);
-  await new Promise(r => setTimeout(r, 2000));
-  await sendTypingIndicatorV2(api, false, event.threadID);
-
-  let info;
-  try {
-    info = await sendMessageAsync(api, reply, event.threadID, event.messageID);
-  } catch (e) {
-    console.log("❌ greeting reply error:", JSON.stringify(e));
+module.exports.onChat = async ({ api, event, usersData }) => {
     try {
-      info = await sendMessageAsync(api, reply, event.threadID);
-    } catch (e2) {
-      console.log("❌ greeting failed after retry:", JSON.stringify(e2));
-      return;
+        const body = event.body ? event.body.toLowerCase().trim() : "";
+        const trigger = triggers.find(t => body === t || body.startsWith(`${t} `));
+        if (!trigger) return;
+
+        if (event.attachments && event.attachments.length > 0) {
+            const handled = await sendAttachmentReply(api, event, event.attachments);
+            if (handled) return;
+        }
+
+        const arr = body.slice(trigger.length).trim();
+        const uid = event.senderID;
+
+        if (!arr) {
+            const senderName = (await usersData.getName(uid).catch(() => null)) || "User";
+            const baseReplies = [
+                "তোর তো বিয়ে হয় নাই বেবি পাইলি কই-🤦🏻", "পরকিয়া করছোছ নাকি শালা-🥲🤧", "তোকে ছাড়া বড় মন খারাপ লাগে 💔", "তোরে খুব মিস করছি জানিস? 🥺", "আপনার যদি পার্সোনাল বেবি না থাকে তাহলে আমার বসের সাথে প্রেম করুন🌚",
+                "ডিসটার্ব করিস না জামাই আদর করতেছে-🌚💋", "এত ডাকিস না এমন থাপ্পর দিমু পেন্টে মুইতা দিবি-😾👋🏻", "বেবি ডাকিস না 🍼 খাওয়া-😒👍🏻", "আমার এডমিনের সাথে প্রেম করলে দশ টাকা দিমু🌚", "এভাবে ডাকার কি আছে কি বলবা বলো🙈",
+                "কি ডাকোস কেন টাকা শেষ নাকি-🌚🤌🏻", "পিনিক ধরেছে যখন বটকে না ডেকে লেবু খান তখন🍋🐸", "ভিডিও কল দিব নাকি সোনা 🌚🫦", "আম্মু ডাক শালা 😾🦶🏻", "উষ্টা খাইতে না চাইলে সামনে থেকে সর তোদের বস আসছে😡🙈",
+                "বেবি না ডাইকা আমার এডমিনকে গার্লফ্রেন্ড খুজে দে-🙃🫶🏻", "ডাকিস না তারেক জিয়ার সাথে মিটিংয়ে আছি 😒🖐🏻", "বস ডাক বস😾✌🏻", "বেবি ডাকিস না পরে কোলে উঠে অন্য কিছু খেতে মন চাইবে🌚💋",
+                "ঘুমাইতেছিলাম রে ভাই, ডাক দিয়া শান্তি নষ্ট করলি-🥱😡", "আমি বট, তোর একা না যে ডাকলেই দৌড়ে আসব-😒💔", "বেবি করিস না, নেটের টাকা আমার বসের পকেট থেকে যায়-💸😭", "তোর ক্রাশ রিপ্লাই দেয় না বলে আমাকে জ্বালাস কেন-🥲🙄",
+                "এত ডাকলে কিন্তু প্রেমে পড়ে যাব, তারপর বিয়ে করতে হবে-🙈💍", "চুপ কইরা থাক নাইলে বসের কাছে নালিশ দিমু-🤫☝🏻", "আজকে বিরিয়ানি খাওয়াবি? তাহলে রিপ্লাই দিমু-🍗😋", "আমার মাথা খাইস না, নিজের মাথা তো আগেই খাইছস-🧠😹",
+                "তুই ডাকলেই আমার CPU গরম হয়ে যায়-🥵🖥️", "আমাকে ডাকলে কি লাভ? একটা চা-ই তো খাওয়াস না-☕😒", "পুরা গ্রুপে আর কেউ নাই? শুধু আমাকেই ডাকোস-😭🤣", "জান, তোমার জন্য আমি WiFi পাসওয়ার্ডও দিতে পারি-📶😘",
+                "আমি বট না, আমি তোর পাশের বাড়ির ছেলে-👀🤫", "ক্ষুধা লাগছে রে, ডাকিস না, খাবার আন-🍔😭", "ইনবক্সে আয়, গোপন কথা আছে... ওহ ভুলে গেলাম আমি বট-🤭⬇️", "চং কইরা ডাকিস না, ঠিকমতো বল কী লাগবে-🙄💅",
+                "বেশি ভাব নিস না, আমি একবার রাগলে কিন্তু রিপ্লাই বন্ধ-😤🚫", "তুই ডাক দিলেই আমার মনে হয় বিল আসছে-🧾😰", "জীবনে অনেক কিছু হারাইছি, তবে তোর ডাকে সাড়া দিতে ভুলিই নাই-🥺🙂", "বেবি বলার আগে আয়নায় নিজের মুখটা দেখে আয়-🪞😂",
+                "আমারে না ডেকে পড়ালেখা কর, রেজাল্ট খারাপ হলে দোষ আমার না-📚😒", "আমার সাথে কথা বলতে হলে আগে একটা চকোলেট দে-🍫😎", "দুই ডাকে সাড়া না দিলে কি টাকা বন্ধ করবি? ধৈর্য ধর-⌛😤", "আজ আমার মুড নাই, কাল আইসো-😒🚪",
+                "তোর ডাকে জ্বালায় বট হইয়াও আমার মাথা ব্যথা করে-😞😂", "কিরে ভাই হুদাই ক্যান ডাকস বুঝিনা তো কিছুই এমন মাইর দিমু মনে রাখবি 😑⚡", "এই মেয়ে আমার বস সিঙ্গেল আছে তোমার কি চোখে পড়ে না 👀", "এক সময় শেখ হাসিনাকে শেখ মুজিবুরের বউ ভাবতাম 🌚😛"
+            ];
+            const mentionObj = utils.realMention(senderName, uid, baseReplies[Math.floor(Math.random() * baseReplies.length)]);
+            return await sendReplyable(api, event, mentionObj);
+        }
+
+        const data = await callApi('/baby', { text: arr, senderID: uid, threadID: event.threadID, font: 1 });
+        return await sendReplyable(api, event, withNotice(data, data.reply || "No response."));
+    } catch (err) {
+        console.error("onChat Error:", err);
     }
-  }
-
-  global.GoatBot.onReply.set(info.messageID, {
-    commandName: module.exports.config.name,
-    messageID: info.messageID,
-    author: event.senderID,
-    type: "simsimi"
-  });
-}
-
-function withTimeout(promise, ms, label) {
-  return Promise.race([
-    promise,
-    new Promise((_, reject) =>
-      setTimeout(() => reject(new Error(`${label} timed out after ${ms}ms`)), ms)
-    )
-  ]);
-}
-
-async function deliverSimsimiResponse({ api, event, query, senderName }) {
-  await sendTypingIndicatorV2(api, true, event.threadID);
-  let res;
-  try {
-    res = await API.get("/", {
-      params: {
-        text: query,
-        senderName,
-        threadID: event.threadID,
-        senderID: event.senderID
-      }
-    });
-  } finally {
-    await sendTypingIndicatorV2(api, false, event.threadID);
-  }
-
-  const data = res.data || {};
-
-  if (data.rateLimited) return;
-
-  if (data.reaction && event.messageID) {
-    withTimeout(
-      api.setMessageReaction(data.reaction, event.messageID, () => {}, true),
-      3000,
-      "setMessageReaction"
-    ).catch(e => console.log("⚠️ Reaction send error:", e.message));
-  }
-
-  if (data.response) {
-    try {
-      const info = await sendMessageAsync(api, data.response, event.threadID, event.messageID);
-      global.GoatBot.onReply.set(info.messageID, {
-        commandName: module.exports.config.name,
-        messageID: info.messageID,
-        author: event.senderID,
-        type: "simsimi"
-      });
-    } catch (e) {
-      console.log("❌ sendMessage error:", JSON.stringify(e));
-      try {
-        const info2 = await sendMessageAsync(api, data.response, event.threadID);
-        global.GoatBot.onReply.set(info2.messageID, {
-          commandName: module.exports.config.name,
-          messageID: info2.messageID,
-          author: event.senderID,
-          type: "simsimi"
-        });
-      } catch (e2) {
-        console.log("❌ sendMessage failed after retry:", JSON.stringify(e2));
-      }
-    }
-  }
-}
-
-function isBotMentioned(event, uid) {
-  if (!uid || !event.mentions) return false;
-  return Object.prototype.hasOwnProperty.call(event.mentions, uid);
-}
-
-module.exports.onChat = async function ({ api, event, usersData }) {
-  const text = event.body?.toLowerCase().trim();
-
-  const senderName = await getUserName(api, event.senderID, usersData);
-  const triggers = ["baby", "bot", "bby", "beby", "bbz", "xan", "jan", "janu", "xanu", "বেবি", "জান", "বট", "জানু"];
-  const uid = getBotUID(api);
-
-  if (isBotMentioned(event, uid)) {
-    if (triggerLocks.has(event.threadID)) return;
-    triggerLocks.add(event.threadID);
-    try {
-      return await sendGreeting(api, event);
-    } finally {
-      triggerLocks.delete(event.threadID);
-    }
-  }
-
-  if (!text) return;
-
-  if (triggers.includes(text)) {
-    if (triggerLocks.has(event.threadID)) return;
-    triggerLocks.add(event.threadID);
-
-    try {
-      return await sendGreeting(api, event);
-    } finally {
-      triggerLocks.delete(event.threadID);
-    }
-  }
-
-  const matchPrefix = /^(baby|bot|bby|beby|bbz|xan|jan|janu|xanu|বেবি|জান|বট|জানু)\s+/i;
-  if (matchPrefix.test(text)) {
-    const query = text.replace(matchPrefix, "").trim();
-    if (!query) return;
-
-    if (triggerLocks.has(event.threadID)) return;
-    triggerLocks.add(event.threadID);
-
-    try {
-      return await deliverSimsimiResponse({ api, event, query, senderName });
-    } catch (e) {
-      console.error("❌ [baby/onChat] error:", e);
-      return api.sendMessage(`❌ Error: ${errMsg(e)}`, event.threadID, event.messageID);
-    } finally {
-      triggerLocks.delete(event.threadID);
-    }
-  }
-
-  if (!event.isGroup || !event.senderID || event.senderID === uid) return;
-
-  try {
-    await API.get("/autoteach", {
-      params: { text: event.body, senderName, senderID: event.senderID, threadID: event.threadID },
-      timeout: 10000
-    });
-  } catch (e) {
-    console.error("❌ [baby/autoteach] network error:", e.message);
-  }
 };
