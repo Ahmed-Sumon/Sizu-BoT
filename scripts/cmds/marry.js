@@ -30,7 +30,7 @@ module.exports = {
                 en: {
                         noTarget: "× Baby, please mention someone to marry! 💍",
                         success: "Here’s your marriage image baby! 🙈",
-                        error: "× API error: %1. Contact MahMUD for help.\n•WhatsApp: 01836298139"
+                        error: "× API error: %1. Contact SuMoN for help.\n•WhatsApp: 01615197003"
                 },
                 vi: {
                         noTarget: "× Cưng ơi, hãy gắn thẻ ai đó để kết hôn đi! 💍",
