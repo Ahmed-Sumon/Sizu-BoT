@@ -1,16 +1,17 @@
 const fs = require("fs-extra");
 const { utils } = global;
 
-const VIDEO_URL = "https://files.catbox.moe/mu7ax3.gif";
+const VIDEO_URL = "https://files.catbox.moe/avfku6.gif";
+const OWNER_NAME = "𝐒𝐔𝐌𝐎𝐍";
 
+// ডাবল মেসেজ আটকানোর জন্য মেমোরি ট্র্যাকার
+const processedMessages = new Set();
+
+// VIDEO REPLY
 async function replyWithVideo(message, body, callback) {
 	try {
 		const attachment = await utils.getStreamFromURL(VIDEO_URL);
-
-		return message.reply({
-			body,
-			attachment
-		}, callback);
+		return message.reply({ body, attachment }, callback);
 	}
 	catch (err) {
 		console.error("[PREFIX VIDEO ERROR]", err);
@@ -18,129 +19,113 @@ async function replyWithVideo(message, body, callback) {
 	}
 }
 
+// SAFE UNSEND
+async function unsendSafe(message, messageID) {
+	if (!messageID) return;
+	const api = global.GoatBot?.api || global.api;
+
+	try {
+		if (typeof message.unsend === "function") {
+			await message.unsend(messageID);
+		}
+		else if (api && typeof api.unsendMessage === "function") {
+			await new Promise(resolve => api.unsendMessage(messageID, () => resolve()));
+		}
+	}
+	catch (err) {
+		console.error("[PREFIX UNSEND ERROR]", err);
+	}
+}
+
 module.exports = {
 	config: {
 		name: "prefix",
-		version: "2.2",
+		version: "7.6",
 		author: "Sumon",
-		countDown: 5,
+		countDown: 3,
 		role: 0,
-		description: "CHANGE GROUP OR GLOBAL BOT PREFIX",
+		description: "CHANGE GROUP OR GLOBAL PREFIX",
 		category: "config",
 		guide: {
 			en:
-				"{pn} <NEW PREFIX> : CHANGE GROUP PREFIX"
-				+ "\nEXAMPLE: {pn} !"
-				+ "\n\n{pn} <NEW PREFIX> -g : CHANGE GLOBAL PREFIX (ADMIN ONLY)"
-				+ "\nEXAMPLE: {pn} ! -g"
-				+ "\n\n{pn} reset : RESET GROUP PREFIX"
-				+ "\n\nTYPE PREFIX TO VIEW CURRENT PREFIX"
+				"{pn} : SHOW PREFIX INFORMATION" +
+				"\n{pn} <NEW PREFIX> : CHANGE GROUP PREFIX" +
+				"\nEXAMPLE: {pn} /" +
+				"\n\n{pn} <NEW PREFIX> -g : CHANGE GLOBAL PREFIX (ADMIN ONLY)" +
+				"\nEXAMPLE: {pn} / -g" +
+				"\n\n{pn} reset : RESET GROUP PREFIX"
 		}
 	},
 
 	langs: {
 		en: {
-			usage:
-				"╭━━━『 ⚠️ 𝗣𝗥𝗘𝗙𝗜𝗫 𝗛𝗘𝗟𝗣 』━━━╮\n" +
-				"┃\n" +
-				"┃ 🔰 𝗨𝗦𝗘: PREFIX <NEW PREFIX>\n" +
-				"┃ 💎 𝗘𝗫𝗔𝗠𝗣𝗟𝗘: PREFIX !\n" +
-				"┃\n" +
-				"╰━━━━━━━━━━━━━━━━━━━━╯",
+			invalid:
+				"╭━━━━━━━━━━━━━━━━━━╮\n" +
+				"     ❌ ɪɴᴠᴀʟɪᴅ ᴘʀᴇꜰɪx\n" +
+				"╰━━━━━━━━━━━━━━━━━━╯\n\n" +
+				"⚠️ ᴍᴀxɪᴍᴜᴍ 𝟭𝟬 ᴄʜᴀʀᴀᴄᴛᴇʀꜱ!",
 
 			reset:
-				"╭━━━『 ♻️ 𝗣𝗥𝗘𝗙𝗜𝗫 𝗥𝗘𝗦𝗘𝗧 』━━━╮\n" +
-				"┃\n" +
-				"┃ ✅ 𝗣𝗥𝗘𝗙𝗜𝗫 𝗥𝗘𝗦𝗘𝗧 𝗦𝗨𝗖𝗖𝗘𝗦𝗦𝗙𝗨𝗟𝗟𝗬!\n" +
-				"┃\n" +
-				"┃ 🌐 𝗗𝗘𝗙𝗔𝗨𝗟𝗧 𝗣𝗥𝗘𝗙𝗜𝗫: 【 %1 】\n" +
-				"┃\n" +
-				"╰━━━━━━━━━━━━━━━━━━━━╯\n" +
-				"⚡ 𝗣𝗢𝗪𝗘𝗥𝗘𝗗 𝗕𝗬 𝗦𝗨𝗠𝗢𝗡 ⚡",
+				"╭━━━━━━━━━━━━━━━━━━╮\n" +
+				"     ♻️ ᴘʀᴇꜰɪx ʀᴇꜱᴇᴛ\n" +
+				"╰━━━━━━━━━━━━━━━━━━╯\n\n" +
+				"✅ ɢʀᴏᴜᴘ ᴘʀᴇꜰɪx ʀᴇꜱᴇᴛ!\n" +
+				"🌐 ᴅᴇꜰᴀᴜʟᴛ: 【 %1 】\n\n" +
+				"⚡ ʙʏ 𝐒𝐔𝐌𝐎𝐍",
 
 			onlyAdmin:
-				"╭━━━『 🚫 𝗔𝗖𝗖𝗘𝗦𝗦 𝗗𝗘𝗡𝗜𝗘𝗗 』━━━╮\n" +
-				"┃\n" +
-				"┃ ❌ 𝗔𝗗𝗠𝗜𝗡 𝗢𝗡𝗟𝗬!\n" +
-				"┃\n" +
-				"┃ 👑 𝗢𝗡𝗟𝗬 𝗕𝗢𝗧 𝗔𝗗𝗠𝗜𝗡𝗦\n" +
-				"┃ 𝗖𝗔𝗡 𝗖𝗛𝗔𝗡𝗚𝗘 𝗚𝗟𝗢𝗕𝗔𝗟 𝗣𝗥𝗘𝗙𝗜𝗫!\n" +
-				"┃\n" +
-				"╰━━━━━━━━━━━━━━━━━━━━╯",
-
-			invalid:
-				"╭━━━『 ❌ 𝗜𝗡𝗩𝗔𝗟𝗜𝗗 𝗣𝗥𝗘𝗙𝗜𝗫 』━━━╮\n" +
-				"┃\n" +
-				"┃ ⚠️ 𝗣𝗥𝗘𝗙𝗜𝗫 𝗠𝗨𝗦𝗧 𝗡𝗢𝗧 𝗘𝗫𝗖𝗘𝗘𝗗\n" +
-				"┃ 𝟭𝟬 𝗖𝗛𝗔𝗥𝗔𝗖𝗧𝗘𝗥𝗦!\n" +
-				"┃\n" +
-				"╰━━━━━━━━━━━━━━━━━━━━╯",
+				"╭━━━━━━━━━━━━━━━━━━╮\n" +
+				"     🚫 ᴀᴄᴄᴇꜱꜱ ᴅᴇɴɪᴇᴅ\n" +
+				"╰━━━━━━━━━━━━━━━━━━╯\n\n" +
+				"❌ ɢʟᴏʙᴀʟ ᴘʀᴇꜰɪx ɪꜱ ᴀᴅᴍɪɴ ᴏɴʟʏ!",
 
 			confirmGlobal:
-				"╭━━━『 🌐 𝗚𝗟𝗢𝗕𝗔𝗟 𝗣𝗥𝗘𝗙𝗜𝗫 』━━━╮\n" +
-				"┃\n" +
-				"┃ ⚙️ 𝗚𝗟𝗢𝗕𝗔𝗟 𝗣𝗥𝗘𝗙𝗜𝗫 𝗖𝗛𝗔𝗡𝗚𝗘\n" +
-				"┃\n" +
-				"┃ 🔰 𝗬𝗢𝗨 𝗔𝗥𝗘 𝗔𝗕𝗢𝗨𝗧 𝗧𝗢 𝗖𝗛𝗔𝗡𝗚𝗘\n" +
-				"┃ 𝗧𝗛𝗘 𝗘𝗡𝗧𝗜𝗥𝗘 𝗕𝗢𝗧 𝗦𝗬𝗦𝗧𝗘𝗠!\n" +
-				"┃\n" +
-				"┃ 💙 𝗥𝗘𝗔𝗖𝗧 𝗧𝗢 𝗧𝗛𝗜𝗦 𝗠𝗘𝗦𝗦𝗔𝗚𝗘\n" +
-				"┃ 𝗧𝗢 𝗖𝗢𝗡𝗙𝗜𝗥𝗠 𝗧𝗛𝗘 𝗖𝗛𝗔𝗡𝗚𝗘!\n" +
-				"┃\n" +
-				"╰━━━━━━━━━━━━━━━━━━━━╯",
+				"╭━━━━━━━━━━━━━━━━━━╮\n" +
+				"     🌐 ɢʟᴏʙᴀʟ ᴘʀᴇꜰɪx\n" +
+				"╰━━━━━━━━━━━━━━━━━━╯\n\n" +
+				"⚙️ ɴᴇᴡ: 【 %1 】\n\n" +
+				"💙 ʀᴇᴀᴄᴛ ᴛᴏ ᴄᴏɴꜰɪʀᴍ\n" +
+				"━━━━━━━━━━━━━━━━━━\n" +
+				"⚡ 𝐒𝐔𝐌𝐎𝐍",
 
 			confirmThisThread:
-				"╭━━━『 💬 𝗚𝗥𝗢𝗨𝗣 𝗣𝗥𝗘𝗙𝗜𝗫 』━━━╮\n" +
-				"┃\n" +
-				"┃ 🔧 𝗚𝗥𝗢𝗨𝗣 𝗣𝗥𝗘𝗙𝗜𝗫 𝗖𝗛𝗔𝗡𝗚𝗘\n" +
-				"┃\n" +
-				"┃ 💬 𝗬𝗢𝗨 𝗔𝗥𝗘 𝗔𝗕𝗢𝗨𝗧 𝗧𝗢 𝗖𝗛𝗔𝗡𝗚𝗘\n" +
-				"┃ 𝗧𝗛𝗜𝗦 𝗚𝗥𝗢𝗨𝗣'𝗦 𝗣𝗥𝗘𝗙𝗜𝗫!\n" +
-				"┃\n" +
-				"┃ 💙 𝗥𝗘𝗔𝗖𝗧 𝗧𝗢 𝗧𝗛𝗜𝗦 𝗠𝗘𝗦𝗦𝗔𝗚𝗘\n" +
-				"┃ 𝗧𝗢 𝗖𝗢𝗡𝗙𝗜𝗥𝗠 𝗧𝗛𝗘 𝗖𝗛𝗔𝗡𝗚𝗘!\n" +
-				"┃\n" +
-				"╰━━━━━━━━━━━━━━━━━━━━╯",
+				"╭━━━━━━━━━━━━━━━━━━╮\n" +
+				"     💬 ɢʀᴏᴜᴘ ᴘʀᴇꜰɪx\n" +
+				"╰━━━━━━━━━━━━━━━━━━╯\n\n" +
+				"🔧 ɴᴇᴡ: 【 %1 】\n\n" +
+				"💙 ʀᴇᴀᴄᴛ ᴛᴏ ᴄᴏɴꜰɪʀᴍ\n" +
+				"━━━━━━━━━━━━━━━━━━\n" +
+				"⚡ 𝐒𝐔𝐌𝐎𝐍",
 
 			successGlobal:
-				"╭━━━『 👑 𝗚𝗟𝗢𝗕𝗔𝗟 𝗨𝗣𝗗𝗔𝗧𝗘𝗗 』━━━╮\n" +
-				"┃\n" +
-				"┃ ✅ 𝗚𝗟𝗢𝗕𝗔𝗟 𝗣𝗥𝗘𝗙𝗜𝗫 𝗖𝗛𝗔𝗡𝗚𝗘𝗗!\n" +
-				"┃\n" +
-				"┃ 🌐 𝗡𝗘𝗪 𝗣𝗥𝗘𝗙𝗜𝗫: 【 %1 】\n" +
-				"┃\n" +
-				"┃ 🚀 𝗘𝗡𝗧𝗜𝗥𝗘 𝗕𝗢𝗧 𝗦𝗬𝗦𝗧𝗘𝗠\n" +
-				"┃ 𝗨𝗣𝗗𝗔𝗧𝗘𝗗 𝗦𝗨𝗖𝗖𝗘𝗦𝗦𝗙𝗨𝗟𝗟𝗬!\n" +
-				"┃\n" +
-				"╰━━━━━━━━━━━━━━━━━━━━╯\n" +
-				"⚡ 𝗣𝗢𝗪𝗘𝗥𝗘𝗗 𝗕𝗬 𝗦𝗨𝗠𝗢𝗡 ⚡",
+				"╭━━━━━━━━━━━━━━━━━━╮\n" +
+				"     👑 ɢʟᴏʙᴀʟ ᴜᴘᴅᴀᴛᴇᴅ\n" +
+				"╰━━━━━━━━━━━━━━━━━━╯\n\n" +
+				"✅ ɴᴇᴡ ᴘʀᴇꜰɪx: 【 %1 】\n" +
+				"🌐 ꜱᴛᴀᴛᴜꜱ: ꜱᴜᴄᴄᴇꜱꜱ\n\n" +
+				"⚡ ʙʏ 𝐒𝐔𝐌𝐎𝐍",
 
 			successThisThread:
-				"╭━━━『 💎 𝗚𝗥𝗢𝗨𝗣 𝗨𝗣𝗗𝗔𝗧𝗘𝗗 』━━━╮\n" +
-				"┃\n" +
-				"┃ ✅ 𝗚𝗥𝗢𝗨𝗣 𝗣𝗥𝗘𝗙𝗜𝗫 𝗖𝗛𝗔𝗡𝗚𝗘𝗗!\n" +
-				"┃\n" +
-				"┃ 💬 𝗡𝗘𝗪 𝗣𝗥𝗘𝗙𝗜𝗫: 【 %1 】\n" +
-				"┃\n" +
-				"┃ 🚀 𝗚𝗥𝗢𝗨𝗣 𝗦𝗘𝗧𝗧𝗜𝗡𝗚𝗦\n" +
-				"┃ 𝗨𝗣𝗗𝗔𝗧𝗘𝗗 𝗦𝗨𝗖𝗖𝗘𝗦𝗦𝗙𝗨𝗟𝗟𝗬!\n" +
-				"┃\n" +
-				"╰━━━━━━━━━━━━━━━━━━━━╯\n" +
-				"⚡ 𝗣𝗢𝗪𝗘𝗥𝗘𝗗 𝗕𝗬 𝗦𝗨𝗠𝗢𝗡 ⚡",
+				"╭━━━━━━━━━━━━━━━━━━╮\n" +
+				"     💎 ɢʀᴏᴜᴘ ᴜᴘᴅᴀᴛᴇᴅ\n" +
+				"╰━━━━━━━━━━━━━━━━━━╯\n\n" +
+				"✅ ɴᴇᴡ ᴘʀᴇꜰɪx: 【 %1 】\n" +
+				"💬 ꜱᴛᴀᴛᴜꜱ: ꜱᴜᴄᴄᴇꜱꜱ\n\n" +
+				"⚡ ʙʏ 𝐒𝐔𝐌𝐎𝐍",
 
 			myPrefix:
-				"╭━━━『 ✨ 𝗣𝗥𝗘𝗙𝗜𝗫 𝗜𝗡𝗙𝗢 』━━━╮\n" +
-				"┃\n" +
-				"┃ 🤖 𝗚𝗟𝗢𝗕𝗔𝗟 𝗣𝗥𝗘𝗙𝗜𝗫\n" +
-				"┃ ➤ 【 %1 】\n" +
-				"┃\n" +
-				"┃ 💬 𝗚𝗥𝗢𝗨𝗣 𝗣𝗥𝗘𝗙𝗜𝗫\n" +
-				"┃ ➤ 【 %2 】\n" +
-				"┃\n" +
-				"┃ 👑 𝗗𝗘𝗩𝗘𝗟𝗢𝗣𝗘𝗥: 𝗦𝗨𝗠𝗢𝗡\n" +
-				"┃\n" +
-				"╰━━━━━━━━━━━━━━━━━━━━╯\n" +
-				"💙 𝗣𝗢𝗪𝗘𝗥𝗘𝗗 𝗕𝗬 𝗦𝗨𝗠𝗢𝗡"
+				"╭━━━━━━━━━━━━━━━━━━╮\n" +
+				"     ✦ ᴘʀᴇꜰɪx ɪɴꜰᴏ ✦\n" +
+				"╰━━━━━━━━━━━━━━━━━━╯\n\n" +
+				"🤖 ʙᴏᴛ: %3\n" +
+				"🌐 ɢʟᴏʙᴀʟ ᴘʀᴇꜰɪx: 【 %1 】\n" +
+				"💬 ɢʀᴏᴜᴘ ᴘʀᴇꜰɪx: 【 %2 】\n" +
+				"👑 ᴏᴡɴᴇʀ: %4\n\n" +
+				"━━━━━━━━━━━━━━━━━━\n" +
+				"ᴄʜᴀɴɢᴇ: ᴘʀᴇꜰɪx /\n" +
+				"ʀᴇꜱᴇᴛ: ᴘʀᴇꜰɪx ʀᴇꜱᴇᴛ\n" +
+				"━━━━━━━━━━━━━━━━━━\n" +
+				"⚡ ᴘᴏᴡᴇʀᴇᴅ ʙʏ %4"
 		}
 	},
 
@@ -153,68 +138,54 @@ module.exports = {
 		threadsData,
 		getLang
 	}) {
-		if (!args[0])
-			return replyWithVideo(message, getLang("usage"));
+		if (!args[0]) {
+			if (processedMessages.has(event.messageID)) return;
+			processedMessages.add(event.messageID);
+			setTimeout(() => processedMessages.delete(event.messageID), 5000);
+
+			const botName = global.GoatBot.config.nickNameBot || "SIZU";
+			const finalBody = getLang(
+				"myPrefix",
+				global.GoatBot.config.prefix,
+				utils.getPrefix(event.threadID),
+				botName,
+				OWNER_NAME
+			);
+			return replyWithVideo(message, finalBody);
+		}
 
 		if (args[0].toLowerCase() === "reset") {
-			await threadsData.set(
-				event.threadID,
-				null,
-				"data.prefix"
-			);
-
-			return replyWithVideo(
-				message,
-				getLang("reset", global.GoatBot.config.prefix)
-			);
+			await threadsData.set(event.threadID, null, "data.prefix");
+			return replyWithVideo(message, getLang("reset", global.GoatBot.config.prefix));
 		}
 
 		const newPrefix = args[0];
 
-		if (
-			newPrefix.length > 10 ||
-			!newPrefix.trim()
-		) {
-			return replyWithVideo(
-				message,
-				getLang("invalid")
-			);
+		if (!newPrefix.trim() || newPrefix.length > 10) {
+			return replyWithVideo(message, getLang("invalid"));
+		}
+
+		const setGlobal = args[1] === "-g";
+
+		if (setGlobal && role < 2) {
+			return replyWithVideo(message, getLang("onlyAdmin"));
 		}
 
 		const formSet = {
 			commandName,
 			author: event.senderID,
 			newPrefix,
-			setGlobal: false
+			setGlobal,
+			threadID: event.threadID
 		};
-
-		if (args[1] === "-g") {
-			if (role < 2)
-				return replyWithVideo(
-					message,
-					getLang("onlyAdmin")
-				);
-
-			formSet.setGlobal = true;
-		}
 
 		return replyWithVideo(
 			message,
-			getLang(
-				formSet.setGlobal
-					? "confirmGlobal"
-					: "confirmThisThread"
-			),
+			getLang(setGlobal ? "confirmGlobal" : "confirmThisThread", newPrefix),
 			(err, info) => {
-				if (err || !info)
-					return;
-
+				if (err || !info) return;
 				formSet.messageID = info.messageID;
-
-				global.GoatBot.onReaction.set(
-					info.messageID,
-					formSet
-				);
+				global.GoatBot.onReaction.set(info.messageID, formSet);
 			}
 		);
 	},
@@ -226,52 +197,23 @@ module.exports = {
 		Reaction,
 		getLang
 	}) {
-		const {
-			author,
-			newPrefix,
-			setGlobal,
-			messageID
-		} = Reaction;
+		const { author, newPrefix, setGlobal, messageID, threadID } = Reaction;
+		if (event.userID !== author) return;
 
-		if (event.userID !== author)
-			return;
-
-		// DELETE OLD CONFIRMATION MESSAGE
-		try {
-			await message.unsend(messageID);
-		}
-		catch (err) {
-			console.error("[PREFIX DELETE ERROR]", err);
-		}
+		global.GoatBot.onReaction.delete(messageID);
+		await unsendSafe(message, messageID);
 
 		if (setGlobal) {
 			global.GoatBot.config.prefix = newPrefix;
-
 			fs.writeFileSync(
 				global.client.dirConfig,
-				JSON.stringify(
-					global.GoatBot.config,
-					null,
-					2
-				)
+				JSON.stringify(global.GoatBot.config, null, 2)
 			);
-
-			return replyWithVideo(
-				message,
-				getLang("successGlobal", newPrefix)
-			);
+			return replyWithVideo(message, getLang("successGlobal", newPrefix));
 		}
 
-		await threadsData.set(
-			event.threadID,
-			newPrefix,
-			"data.prefix"
-		);
-
-		return replyWithVideo(
-			message,
-			getLang("successThisThread", newPrefix)
-		);
+		await threadsData.set(threadID, newPrefix, "data.prefix");
+		return replyWithVideo(message, getLang("successThisThread", newPrefix));
 	},
 
 	onChat: async function ({
@@ -279,20 +221,21 @@ module.exports = {
 		message,
 		getLang
 	}) {
-		if (
-			event.body &&
-			event.body.trim().toLowerCase() === "prefix"
-		) {
-			return () => {
-				return replyWithVideo(
-					message,
-					getLang(
-						"myPrefix",
-						global.GoatBot.config.prefix,
-						utils.getPrefix(event.threadID)
-					)
-				);
-			};
-		}
+		if (!event.body || event.body.trim().toLowerCase() !== "prefix") return;
+
+		if (processedMessages.has(event.messageID)) return;
+		processedMessages.add(event.messageID);
+		setTimeout(() => processedMessages.delete(event.messageID), 5000);
+
+		const botName = global.GoatBot.config.nickNameBot || "SIZU";
+		const finalBody = getLang(
+			"myPrefix",
+			global.GoatBot.config.prefix,
+			utils.getPrefix(event.threadID),
+			botName,
+			OWNER_NAME
+		);
+
+		return replyWithVideo(message, finalBody);
 	}
 };
