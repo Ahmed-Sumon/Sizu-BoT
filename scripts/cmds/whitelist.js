@@ -47,11 +47,11 @@ module.exports = {
     // ON korle 1st video, OFF korle 2nd video
     if (sub === "on") {
       wl.enable = true; persist();
-      return sendWithVideo(api, event.threadID, event.messageID, getLang("on"), "https://files.catbox.moe/5ur6x0.mp4", "wl_on.mp4");
+      return sendWithVideo(api, event.threadID, event.messageID, getLang("on"), "https://files.catbox.moe/fdnbo4.gif", "wl_on.mp4");
     }
     if (sub === "off") {
       wl.enable = false; persist();
-      return sendWithVideo(api, event.threadID, event.messageID, getLang("off"), "https://files.catbox.moe/hde781.mp4", "wl_off.mp4");
+      return sendWithVideo(api, event.threadID, event.messageID, getLang("off"), "https://files.catbox.moe/rq14fa.gif", "wl_off.mp4");
     }
 
     const actions = {
