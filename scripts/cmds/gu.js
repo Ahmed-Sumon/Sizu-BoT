@@ -95,7 +95,7 @@ module.exports = {
  });
  } catch (err) {
  console.log(err);
- message.reply("Something went wrong while generating the image.");
+ message.reply("Error Baby Gu khawaite Parlam na 🥺 Contact SuMoN.");
  }
  }
 };
