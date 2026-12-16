@@ -3,8 +3,8 @@
 module.exports = {
   config: {
     name: "pending",
-    version: "1.0.9",
-    author: "EryXenX",
+    version: "1.1.0",
+    author: "Sumon",
     aliases: [],
     role: 2,
     shortDescription: "Manage bot's waiting groups",
@@ -15,47 +15,31 @@ module.exports = {
 
   languages: {
     en: {
-      invaildNumber: "%1 is not a valid number",
-      cancelSuccess: "❌ Cancelled %1 thread(s)",
-      approveSuccess: "✅ Approved %1 thread(s)",
-      cantGetPendingList: "⚠️ Can't get pending list",
-      returnListClean: "No pending group found"
+      invaildNumber: "❌ %1 is not a valid number.",
+      cancelSuccess: "✅ Cancelled %1 thread(s).",
+      approveSuccess: "✅ Approved %1 thread(s).",
+      cantGetPendingList: "⚠️ Can't get pending list.",
+      returnListClean: "📭 No pending group found."
     },
+
     bn: {
-      invaildNumber: "%1 সঠিক নাম্বার নয়",
-      cancelSuccess: "❌ %1 টি থ্রেড বাতিল করা হয়েছে",
-      approveSuccess: "✅ %1 টি থ্রেড অনুমোদন করা হয়েছে",
-      cantGetPendingList: "⚠️ পেন্ডিং লিস্ট আনা যাচ্ছে না",
-      returnListClean: "কোনো পেন্ডিং গ্রুপ পাওয়া যায়নি"
-    },
-    hi: {
-      invaildNumber: "%1 एक मान्य नंबर नहीं है",
-      cancelSuccess: "❌ %1 थ्रेड रद्द किए गए",
-      approveSuccess: "✅ %1 थ्रेड स्वीकृत किए गए",
-      cantGetPendingList: "⚠️ पेंडिंग लिस्ट प्राप्त नहीं हो सकी",
-      returnListClean: "कोई पेंडिंग ग्रुप नहीं मिला"
-    },
-    tl: {
-      invaildNumber: "%1 ay hindi wastong numero",
-      cancelSuccess: "❌ %1 thread(s) ang kinansela",
-      approveSuccess: "✅ %1 thread(s) ang na-approve",
-      cantGetPendingList: "⚠️ Hindi makuha ang pending list",
-      returnListClean: "Walang nahanap na pending group"
-    },
-    ar: {
-      invaildNumber: "%1 ليس رقمًا صالحًا",
-      cancelSuccess: "❌ تم إلغاء %1 محادثة",
-      approveSuccess: "✅ تمت الموافقة على %1 محادثة",
-      cantGetPendingList: "⚠️ لا يمكن الحصول على قائمة الانتظار",
-      returnListClean: "لم يتم العثور على أي مجموعة معلقة"
+      invaildNumber: "❌ %1 সঠিক নাম্বার নয়।",
+      cancelSuccess: "✅ %1 টি গ্রুপ বাতিল করা হয়েছে।",
+      approveSuccess: "✅ %1 টি গ্রুপ অনুমোদন করা হয়েছে।",
+      cantGetPendingList: "⚠️ পেন্ডিং লিস্ট আনা যাচ্ছে না।",
+      returnListClean: "📭 কোনো পেন্ডিং গ্রুপ পাওয়া যায়নি।"
     }
   },
 
   _getText(key, ...args) {
     const lang = global.GoatBot?.config?.language || "en";
-    const text = (this.languages[lang] && this.languages[lang][key]) || this.languages.en[key] || key;
+    const text =
+      this.languages[lang]?.[key] ||
+      this.languages.en[key] ||
+      key;
+
     return args.length
-      ? text.replace("%1", args[0]).replace("%2", args[1] || "")
+      ? text.replace("%1", args[0] ?? "").replace("%2", args[1] ?? "")
       : text;
   },
 
@@ -71,7 +55,9 @@ module.exports = {
       pendingList = [...other, ...pending].filter(
         g => g.isGroup && g.isSubscribed
       );
-    } catch {
+    } catch (err) {
+      console.error("Pending list error:", err);
+
       return api.sendMessage(
         this._getText("cantGetPendingList"),
         threadID,
@@ -79,35 +65,54 @@ module.exports = {
       );
     }
 
-    if (!pendingList.length)
+    if (!pendingList.length) {
       return api.sendMessage(
         this._getText("returnListClean"),
         threadID,
         messageID
       );
+    }
 
     const prefix = global.GoatBot?.config?.prefix || "!";
 
     let msg = "";
+
     pendingList.forEach((g, i) => {
-      msg += `${i + 1}️⃣ ${g.name}\n🆔 ${g.threadID}\n\n`;
+      msg += `${i + 1}️⃣ ${g.name || "Unknown Group"}\n`;
+      msg += `🆔 ${g.threadID}\n\n`;
     });
 
     const finalMsg =
-`📋 Pending Groups (${pendingList.length})
-━━━━━━━━━━━━━━━━━━━
+`╭━━━━━━━━━━━━━━━━━━╮
+       📋 PENDING GROUPS
+╰━━━━━━━━━━━━━━━━━━╯
 
-${msg}━━━━━━━━━━━━━━━━━━━
-✅ Approve » ${prefix}pending 1 2
-❌ Cancel  » ${prefix}pending c 1 2`;
+📌 Total Pending: ${pendingList.length}
 
-    return api.sendMessage(finalMsg, threadID, (err, info) => {
-      global.GoatBot.onReply.set(info.messageID, {
-        commandName: this.config.name,
-        author: senderID,
-        pending: pendingList
-      });
-    }, messageID);
+${msg}
+━━━━━━━━━━━━━━━━━━
+✅ APPROVE
+${prefix}pending 1 2
+
+❌ CANCEL
+${prefix}pending c 1 2
+━━━━━━━━━━━━━━━━━━
+💙 Powered by Sumon`;
+
+    return api.sendMessage(
+      finalMsg,
+      threadID,
+      (err, info) => {
+        if (err || !info) return;
+
+        global.GoatBot.onReply.set(info.messageID, {
+          commandName: this.config.name,
+          author: senderID,
+          pending: pendingList
+        });
+      },
+      messageID
+    );
   },
 
   onReply: async function ({ event, Reply, api }) {
@@ -116,22 +121,35 @@ ${msg}━━━━━━━━━━━━━━━━━━━
     if (String(event.senderID) !== String(author)) return;
 
     const input = event.body.trim().toLowerCase().split(/\s+/);
+
+    if (!input.length || !input[0]) return;
+
     const botID = api.getCurrentUserID();
     const prefix = global.GoatBot?.config?.prefix || "!";
+
     let count = 0;
 
+    // CANCEL PENDING GROUPS
     if (input[0] === "c" || input[0] === "cancel") {
       for (let i = 1; i < input.length; i++) {
-        const idx = parseInt(input[i]);
+        const idx = parseInt(input[i], 10);
 
-        if (isNaN(idx) || idx <= 0 || idx > pending.length)
+        if (isNaN(idx) || idx <= 0 || idx > pending.length) {
           return api.sendMessage(
             this._getText("invaildNumber", input[i]),
             event.threadID
           );
+        }
 
-        await api.removeUserFromGroup(botID, pending[idx - 1].threadID);
-        count++;
+        try {
+          await api.removeUserFromGroup(
+            botID,
+            pending[idx - 1].threadID
+          );
+          count++;
+        } catch (err) {
+          console.error("Cancel error:", err);
+        }
       }
 
       return api.sendMessage(
@@ -140,35 +158,82 @@ ${msg}━━━━━━━━━━━━━━━━━━━
       );
     }
 
+    // APPROVE PENDING GROUPS
     for (const v of input) {
-      const idx = parseInt(v);
+      const idx = parseInt(v, 10);
 
-      if (isNaN(idx) || idx <= 0 || idx > pending.length)
+      if (isNaN(idx) || idx <= 0 || idx > pending.length) {
         return api.sendMessage(
           this._getText("invaildNumber", v),
           event.threadID
         );
+      }
 
       const tID = pending[idx - 1].threadID;
 
-      await api.sendMessage(
-`🎉 GROUP APPROVED 
+      try {
+        let groupName = pending[idx - 1].name || "Unknown Group";
 
-👋 Hello everyone!
-🤖 I am now active in this group.
+        try {
+          const info = await api.getThreadInfo(tID);
+          groupName = info?.threadName || groupName;
+        } catch (err) {
+          console.log("Group info unavailable:", err.message);
+        }
 
-⚙️ Prefix: ${prefix}
-📜 Type ${prefix}help to see all commands
+        // SEND APPROVED MESSAGE
+        const approvedMessage =
+`╭━━━━━━━━━━━━━━━━━━━━╮
+    🎉 GROUP APPROVED 🎉
+╰━━━━━━━━━━━━━━━━━━━━╯
 
-🚀 Bot is ready to assist you!`,
-        tID
-      );
+👋 Hello Everyone!
 
-      const nickNameBot = global.GoatBot?.config?.nickNameBot;
-      if (nickNameBot)
-        await api.changeNickname(nickNameBot, tID, botID);
+💙 Thank you for adding me
+   to your amazing group!
 
-      count++;
+📌 GROUP INFORMATION
+━━━━━━━━━━━━━━━━━━━━
+🏷️ Group Name: ${groupName}
+🆔 Group ID: ${tID}
+
+🤖 BOT INFORMATION
+━━━━━━━━━━━━━━━━━━━━
+⚡ Status: Successfully Activated
+🔰 Prefix: ${prefix}
+📜 Help Command: ${prefix}help
+
+💡 Type ${prefix}help to see all
+   available commands.
+
+━━━━━━━━━━━━━━━━━━━━
+       💙 Powered by Sumon
+━━━━━━━━━━━━━━━━━━━━
+
+✨ Enjoy using the bot!`;
+
+        await api.sendMessage(approvedMessage, tID);
+
+        // CHANGE BOT NICKNAME
+        const nickNameBot = global.GoatBot?.config?.nickNameBot;
+
+        if (nickNameBot) {
+          try {
+            await api.changeNickname(
+              nickNameBot,
+              tID,
+              botID
+            );
+          } catch (err) {
+            console.log("Nickname update failed:", err.message);
+          }
+        }
+
+        count++;
+
+      } catch (err) {
+        console.error(`Approval error for ${tID}:`, err);
+      }
     }
 
     return api.sendMessage(
