@@ -3,14 +3,14 @@ const fs = require("fs-extra");
 const path = require("path");
 
 const baseApiUrl = async () => {
-        const base = await axios.get("https://raw.githubusercontent.com/aura-mahmud/HINATA/main/baseApiUrl.json");
+        const base = await axios.get("https://raw.githubusercontent.com/mahmud-aura-dev/HINATA/main/baseApiUrl.json");
         return base.data.mahmud;
 };
 
 module.exports = {
         config: {
                 name: "pair",
-                version: "1.7",
+                version: "5.7",
                 author: "MahMUD",
                 countDown: 10,
                 role: 0,
@@ -32,13 +32,13 @@ module.exports = {
                         noGender: "× বেবি, আপনার জেন্ডার প্রোফাইলে সেট করা নেই",
                         noMatch: "× দুঃখিত, এই গ্রুপে আপনার জন্য কোনো ম্যাচ পাওয়া যায়নি",
                         success: "💞 𝐒𝐮𝐜𝐜𝐞𝐬𝐬𝐟𝐮𝐥 𝐏𝐚𝐢𝐫𝐢𝐧𝐠\n• %1\n• %2\n\n𝐋𝐨𝐯𝐞 𝐏𝐞𝐫𝐜𝐞𝐧𝐭𝐚𝐠𝐞: %3%",
-                        error: "× সমস্যা হয়েছে: %1। প্রয়োজনে Contact Sumon।"
+                        error: "× সমস্যা হয়েছে: %1। প্রয়োজনে Contact MahMUD।"
                 },
                 en: {
                         noGender: "× Baby, your gender is not defined in your profile",
                         noMatch: "× Sorry, no match found for you in this group",
                         success: "💞 𝐒𝐮𝐜𝐜𝐞𝐬𝐬𝐟𝐮𝐥 𝐏𝐚𝐢𝐫𝐢𝐧𝐠\n• %1\n• %2\n\n𝐋𝐨𝐯𝐞 𝐏𝐞𝐫𝐜𝐞𝐧𝐭𝐚𝐠𝐞: %3%",
-                        error: "× API error: %1. Contact Sumon for help."
+                        error: "× API error: %1. Contact MahMUD for help."
                 },
                 vi: {
                         noGender: "× Cưng ơi, giới tính của cưng không được xác định",
@@ -85,7 +85,7 @@ module.exports = {
                         const selectedMatch = matchCandidates[Math.floor(Math.random() * matchCandidates.length)];
                         const apiUrl = await baseApiUrl();
                         
-                        const { data } = await axios.get(`${apiUrl}/api/pair/mahmud?user1=${event.senderID}&user2=${selectedMatch.id}&style=3`, { 
+                        const { data } = await axios.get(`${apiUrl}/api/pair/mahmud?user1=${event.senderID}&user2=${selectedMatch.id}&style=2`, { 
                                 responseType: "arraybuffer" 
                         });
 
