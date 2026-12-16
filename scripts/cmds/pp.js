@@ -3,7 +3,7 @@ const fs = require("fs-extra");
 const path = require("path");
 
 const baseApiUrl = async () => {
-        const base = await axios.get("https://raw.githubusercontent.com/aura-mahmud/HINATA/main/baseApiUrl.json");
+        const base = await axios.get("https://raw.githubusercontent.com/mahmud-aura-dev/HINATA/main/baseApiUrl.json");
         return base.data.mahmud;
 };
 
@@ -11,7 +11,7 @@ module.exports = {
         config: {
                 name: "profile",
                 aliases: ["pp", "dp", "pfp", "প্রোফাইল"],
-                version: "1.7",
+                version: "5.7",
                 author: "MahMUD",
                 countDown: 5,
                 role: 0,
@@ -34,12 +34,12 @@ module.exports = {
         langs: {
                 bn: {
                         success: ">🎀 %1\nবেবি, এই নাও তোমার প্রোফাইল 😘",
-                        error: "× প্রোফাইল পিকচার আনতে সমস্যা হয়েছে, Contact sumon: %1\n•WhatsApp: 01615197003",
+                        error: "× প্রোফাইল পিকচার আনতে সমস্যা হয়েছে, Contact MahMUD: %1\n•WhatsApp: 01836298139",
                         invalid: "! সঠিক UID বা লিংক প্রদান করুন"
                 },
                 en: {
                         success: ">🎀 %1\n𝐁𝐚𝐛𝐲, 𝐇𝐞𝐫𝐞'𝐬 𝐲𝐨𝐮𝐫 𝐩𝐫𝐨𝐟𝐢𝐥𝐞 😘",
-                        error: "× Could not fetch profile picture, Contact Sumon: %1\n•WhatsApp: 01615197003",
+                        error: "× Could not fetch profile picture, Contact SuMoN: %1\n•WhatsApp: 01615197003",
                         invalid: "! Invalid UID or link"
                 },
                 vi: {
