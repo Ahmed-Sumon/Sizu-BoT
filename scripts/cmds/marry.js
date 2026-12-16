@@ -3,7 +3,7 @@ const fs = require("fs");
 const path = require("path");
 
 const baseApiUrl = async () => {
-        const base = await axios.get("https://raw.githubusercontent.com/aura-mahmud/HINATA/main/baseApiUrl.json");
+        const base = await axios.get("https://raw.githubusercontent.com/mahmud-aura-dev/HINATA/main/baseApiUrl.json");
         return base.data.mahmud;
 };
 
@@ -11,7 +11,7 @@ module.exports = {
         config: {
                 name: "marry",
                 aliases: ["biye"],
-                version: "1.7",
+                version: "5.7",
                 author: "MahMUD",
                 countDown: 10,
                 role: 0,
@@ -30,7 +30,7 @@ module.exports = {
                 en: {
                         noTarget: "× Baby, please mention someone to marry! 💍",
                         success: "Here’s your marriage image baby! 🙈",
-                        error: "× API error: %1. Contact SuMoN for help.\n•WhatsApp: 01615197003"
+                        error: "× API error: %1. Contact SumOn for help.\n•WhatsApp: 01615197003"
                 },
                 vi: {
                         noTarget: "× Cưng ơi, hãy gắn thẻ ai đó để kết hôn đi! 💍",
