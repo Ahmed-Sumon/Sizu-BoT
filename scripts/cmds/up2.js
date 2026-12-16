@@ -1,97 +1,69 @@
+"use strict";
+
 const os = require("os");
 const axios = require("axios");
 const fs = require("fs-extra");
 const path = require("path");
-const { bold } = require("fontstyles");
 
-function formatUptime(totalSeconds) {
-  const sec = Math.floor(totalSeconds);
-  const days = Math.floor(sec / 86400);
-  const hours = Math.floor((sec % 86400) / 3600);
-  const minutes = Math.floor((sec % 3600) / 60);
-  const seconds = sec % 60;
+// Small Caps Map
+const SC_MAP = {
+  a:"ᴀ",b:"ʙ",c:"ᴄ",d:"ᴅ",e:"ᴇ",f:"ꜰ",g:"ɢ",h:"ʜ",i:"ɪ",j:"ᴊ",
+  k:"ᴋ",l:"ʟ",m:"ᴍ",n:"ɴ",o:"ᴏ",p:"ᴘ",q:"ǫ",r:"ʀ",s:"ꜱ",t:"ᴛ",
+  u:"ᴜ",v:"ᴠ",w:"ᴡ",x:"x",y:"ʏ",z:"ᴢ",
+  A:"ᴀ",B:"ʙ",C:"ᴄ",D:"ᴅ",E:"ᴇ",F:"ꜰ",G:"ɢ",H:"ʜ",I:"ɪ",J:"ᴊ",
+  K:"ᴋ",L:"ʟ",M:"ᴍ",N:"ɴ",O:"ᴏ",P:"ᴘ",Q:"ǫ",R:"ʀ",S:"ꜱ",T:"ᴛ",
+  U:"ᴜ",V:"ᴠ",W:"ᴡ",X:"x",Y:"ʏ",Z:"ᴢ"
+};
 
-  return {
-    compact: `${days}d ${hours}h ${minutes}m ${seconds}s`,
-    detailed: `Days: ${days} | Hours: ${hours}\n│ Minutes: ${minutes} | Seconds: ${seconds}`
-  };
+function sc(text) {
+  if (typeof text !== "string") return String(text || "");
+  return text.split("").map(c => SC_MAP[c] || c).join("");
 }
 
-function buildStyledCard({
-  userCount,
-  threadCount,
-  cmdCount,
-  pingMs,
-  mediaStatus,
-  bangladeshTime,
-  hasVideo,
-  author
-}) {
-  const up = formatUptime(process.uptime());
+function formatTime(seconds) {
+  const d = Math.floor(seconds / 86400);
+  const h = Math.floor((seconds % 86400) / 3600);
+  const m = Math.floor((seconds % 3600) / 60);
+  const s = Math.floor(seconds % 60);
 
-  const totalMemBytes = os.totalmem();
-  const freeMemBytes = os.freemem();
-  const usedMemGB = ((totalMemBytes - freeMemBytes) / 1024 / 1024 / 1024).toFixed(2);
-  const totalMemGB = (totalMemBytes / 1024 / 1024 / 1024).toFixed(2);
-  const memPct = (((totalMemBytes - freeMemBytes) / totalMemBytes) * 100).toFixed(1);
+  let res = "";
+  if (d > 0) res += `${d}ᴅ `;
+  if (h > 0) res += `${h}ʜ `;
+  if (m > 0) res += `${m}ᴍ `;
+  res += `${s}ꜱ`;
 
-  const cpuInfo = os.cpus()?.[0];
-  const cpuModel = cpuInfo?.model?.trim() || "Unknown CPU";
-  const cpuCores = os.cpus()?.length || 1;
-  const platform = `${os.platform()} ${os.arch()}`;
-  const nodeVer = process.version;
-  const loadAvg = os.loadavg()[0].toFixed(2);
+  return res;
+}
 
-  return (
-`╭───「 ⏱️ ${bold("UPTIME")} 」───
-│ 🕒 ${up.compact}
-│ ${up.detailed}
-│ 📊 ▰▰▰▰▰ 100% ✨
-╰──────────────────
+function human(bytes) {
+  const units = ["ʙ", "ᴋʙ", "ᴍʙ", "ɢʙ", "ᴛʙ"];
+  let i = 0;
+  let value = Number(bytes) || 0;
 
-╭───「 💻 ${bold("SYSTEM")} 」───
-│ ⚙️ CPU: ${cpuModel} (${cpuCores} Cores)
-│ 🧠 RAM: ${usedMemGB} GB / ${totalMemGB} GB (${memPct}%)
-│ ⚡ Load: ${loadAvg}
-│ 🖥️ Platform: ${platform}
-│ 🟢 Node: ${nodeVer}
-╰──────────────────
+  while (value >= 1024 && i < units.length - 1) {
+    value /= 1024;
+    i++;
+  }
 
-╭───「 🤖 ${bold("BOT INFO")} 」───
-│ 🤖 Bot: 🩵~Sïzû~🩵 🦋 <3
-│ 🚀 Ping: ${pingMs}ms
-│ 💬 Commands: ${cmdCount}
-│ 👥 Users: ${userCount}
-│ 🧵 Threads: ${threadCount}
-│ 🖼️ Media: ${mediaStatus}
-│ 📅 ${bangladeshTime}
-│ 🎬 Video: ${hasVideo ? "Selected" : "Not Available"}
-│ ✨ Author: ${author}
-╰──────────────────`
-  );
+  return `${value.toFixed(i === 0 ? 0 : 1)}${units[i]}`;
 }
 
 module.exports = {
   config: {
     name: "uptime2",
-    aliases: ["upt2", "up2"],
-    version: "4.0",
+    aliases: ["up2", "upt2"],
+    version: "4.1.0",
     author: "Sumon",
-    countDown: 15,
+    countDown: 5,
     role: 0,
-    shortDescription: "Display bot uptime with random video",
-    longDescription: "Display bot uptime, system stats and send a random video",
-    category: "system",
+    shortDescription: "Bot and System Uptime with Video",
+    category: "info",
     guide: {
-      en: "{pn}uptime2"
+      en: "{pn}"
     }
   },
 
-  onStart: async function ({
-    message,
-    event,
-    threadsData
-  }) {
+  onStart: async function ({ message }) {
     const videoLinks = [
       "https://files.catbox.moe/bbaylt.mp4",
       "https://files.catbox.moe/15fg06.mp4",
@@ -100,108 +72,87 @@ module.exports = {
       "https://files.catbox.moe/0q1dn1.mp4"
     ];
 
-    const validVideos = videoLinks.filter(
-      link =>
-        link &&
-        link.startsWith("http") &&
-        !link.includes("PASTE_VIDEO_LINK")
-    );
-
-    let randomVideo = null;
-    if (validVideos.length > 0) {
-      randomVideo =
-        validVideos[
-          Math.floor(Math.random() * validVideos.length)
-        ];
-    }
-
-    const startTime = Date.now();
+    let videoPath;
 
     try {
-      const userCount = 5342;
-      const threadCount = 248;
-      const cmdCount = global.GoatBot?.commands?.size || 118;
+      const botUptime = process.uptime();
+      const sysUptime = os.uptime();
 
-      const bangladeshTime = new Date().toLocaleString("en-US", {
-        timeZone: "Asia/Dhaka",
-        weekday: "long",
-        year: "numeric",
-        month: "long",
-        day: "numeric",
-        hour: "2-digit",
-        minute: "2-digit",
-        second: "2-digit",
-        hour12: true
+      const cpus = os.cpus() || [];
+      const cores = cpus.length;
+
+      const totalMem = os.totalmem();
+      const freeMem = os.freemem();
+      const usedMem = totalMem - freeMem;
+
+      const memPercent = totalMem
+        ? ((usedMem / totalMem) * 100).toFixed(0)
+        : 0;
+
+      const botName =
+        global.GoatBot?.config?.nickNameBot || "DI-ABLO JI-SOO";
+
+      const cmdCount = global.GoatBot?.commands?.size || 0;
+
+      const userCount = 5324;
+      const threadCount = 214;
+
+      // Same Original Design
+      let body = sc("ᴜᴘᴛɪᴍᴇ ꜱᴛᴀᴛᴜꜱ\n");
+      body += "───────────────\n";
+      body += `${sc("ʙᴏᴛ ᴜᴘ")} : ${formatTime(botUptime)}\n`;
+      body += `${sc("ꜱʏꜱ ᴜᴘ")} : ${formatTime(sysUptime)}\n`;
+      body += `${sc("ꜱʏꜱᴛᴇᴍ")} : ${sc(os.platform())} ${sc(os.arch())} (${cores} ${sc("cores")})\n`;
+      body += `${sc("ʀᴀᴍ")}    : ${human(usedMem)} / ${human(totalMem)} (${memPercent}%)\n`;
+      body += `${sc("ɴᴏᴅᴇ")}   : ${process.version}\n`;
+      body += "───────────────\n";
+      body += `${sc("ʙᴏᴛ")}    : ${sc(botName)}\n`;
+      body += `${sc("ᴄᴍᴅꜱ")}   : ${cmdCount} | ${sc("ᴜꜱᴇʀꜱ")}: ${userCount} | ${sc("ɢᴄ")}: ${threadCount}`;
+
+      // Random Video
+      const randomVideo =
+        videoLinks[Math.floor(Math.random() * videoLinks.length)];
+
+      const cacheDir = path.join(__dirname, "cache");
+      await fs.ensureDir(cacheDir);
+
+      videoPath = path.join(cacheDir, `uptime2_${Date.now()}.mp4`);
+
+      const response = await axios({
+        method: "GET",
+        url: randomVideo,
+        responseType: "stream",
+        timeout: 60000,
+        maxContentLength: 50 * 1024 * 1024
       });
 
-      let mediaBan = false;
-      try {
-        mediaBan =
-          (await threadsData?.get(event.threadID, "mediaBan")) || false;
-      } catch (_) {
-        mediaBan = false;
-      }
+      const writer = fs.createWriteStream(videoPath);
+      response.data.pipe(writer);
 
-      const mediaStatus = mediaBan ? "🚫 Restricted" : "✅ Active";
-      const pingMs = Date.now() - startTime;
-
-      const dashboard = buildStyledCard({
-        userCount,
-        threadCount,
-        cmdCount,
-        pingMs,
-        mediaStatus,
-        bangladeshTime,
-        hasVideo: Boolean(randomVideo),
-        author: this.config.author
+      await new Promise((resolve, reject) => {
+        writer.on("finish", resolve);
+        writer.on("error", reject);
+        response.data.on("error", reject);
       });
 
-      if (randomVideo) {
-        try {
-          const tempDir = path.join(__dirname, "cache");
-          await fs.ensureDir(tempDir);
+      // Send Text + Video Together
+      await message.reply({
+        body,
+        attachment: fs.createReadStream(videoPath)
+      });
 
-          const videoPath = path.join(tempDir, `uptime_${Date.now()}.mp4`);
+    } catch (error) {
+      console.error("[UPTIME2 ERROR]", error);
 
-          const response = await axios({
-            method: "GET",
-            url: randomVideo,
-            responseType: "stream",
-            timeout: 30000
-          });
-
-          const writer = fs.createWriteStream(videoPath);
-          response.data.pipe(writer);
-
-          await new Promise((resolve, reject) => {
-            writer.on("finish", resolve);
-            writer.on("error", reject);
-          });
-
-          await message.reply({
-            body: dashboard,
-            attachment: fs.createReadStream(videoPath)
-          });
-
-          setTimeout(async () => {
-            try {
-              await fs.remove(videoPath);
-            } catch (_) {}
-          }, 10000);
-        } catch (videoError) {
-          console.error("Uptime2 video error:", videoError);
-          await message.reply(
-            dashboard + "\n\n⚠️ Video could not be loaded."
-          );
-        }
-      } else {
-        await message.reply(
-          dashboard + "\n\n⚠️ No video link has been added yet."
-        );
+      return message.reply(
+        "⚠️ Uptime2 video could not be loaded."
+      );
+    } finally {
+      if (videoPath) {
+        setTimeout(() => {
+          fs.remove(videoPath).catch(() => {});
+        }, 15000);
       }
-    } catch (err) {
-      console.error("Uptime2 Error:", err);
-      return message.reply("❌ Error: System data fetch failed.");
     }
   }
 };
