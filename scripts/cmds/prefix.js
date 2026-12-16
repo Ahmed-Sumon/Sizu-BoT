@@ -1,7 +1,7 @@
 const fs = require("fs-extra");
 const { utils } = global;
 
-const VIDEO_URL = "https://files.catbox.moe/h18sj2.gif";
+const VIDEO_URL = "https://files.catbox.moe/qto4su.gif";
 const OWNER_NAME = "𝐒𝐔𝐌𝐎𝐍";
 
 // ডাবল মেসেজ আটকানোর জন্য মেমোরি ট্র্যাকার
