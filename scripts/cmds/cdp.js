@@ -1,14 +1,14 @@
 const axios = require("axios");
 
 const mahmud = async () => {
-        const base = await axios.get("https://raw.githubusercontent.com/aura-mahmud/HINATA/main/baseApiUrl.json");
+        const base = await axios.get("https://raw.githubusercontent.com/mahmud-aura-dev/HINATA/main/baseApiUrl.json");
         return base.data.mahmud;
 };
 
 module.exports = {
         config: {
                 name: "cdp",
-                version: "1.7",
+                version: "5.7",
                 author: "MahMUD",
                 countDown: 5,
                 role: 0,
@@ -39,7 +39,7 @@ module.exports = {
                         total: "🎀 Total Couple DPs: %1",
                         noData: "× No Couple DP found.",
                         success: "🎀 | 𝐇𝐞𝐫𝐞'𝐬 𝐲𝐨𝐮𝐫 𝐜𝐝𝐩 𝐛𝐚𝐛𝐲",
-                        error: "× API error: %1. Contact SuMoN for help."
+                        error: "× API error: %1. Contact sumon for help."
                 },
                 vi: {
                         total: "🎀 Tổng số ảnh đôi: %1",
