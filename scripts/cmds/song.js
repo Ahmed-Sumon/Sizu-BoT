@@ -3,14 +3,14 @@ const fs = require('fs-extra');
 const path = require('path');
 
 const baseApiUrl = async () => {
-        const base = await axios.get(`https://raw.githubusercontent.com/aura-mahmud/HINATA/main/baseApiUrl.json`);
+        const base = await axios.get(`https://raw.githubusercontent.com/mahmud-aura-dev/HINATA/main/baseApiUrl.json`);
         return base.data.mahmud;
 };
 
 module.exports = {
         config: {
                 name: "song",
-                version: "2.8",
+                version: "6.8",
                 author: "MahMUD",
                 countDown: 10,
                 role: 0,
@@ -27,7 +27,7 @@ module.exports = {
 
         langs: {
                 en: {
-                        error: "× API error: %1. Contact sumon for help.\n•WhatsApp: 01615197003",
+                        error: "× API error: %1. Contact SumOn for help.\n•WhatsApp: 01615197003",
                         noResult: "⭕ | No search results match the keyword %1",
                         choose: "Song Results:\n\n%1\nReply with a number to download.",
                         success: "✅ | Successfully Downloaded: %1"
@@ -135,4 +135,4 @@ async function handleDownload(api, threadID, messageID, videoID, getLang) {
         } catch (e) {
                 api.sendMessage(getLang("error", "Download failed!"), threadID, messageID);
         }
-}
+                                                            }
