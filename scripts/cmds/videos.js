@@ -3,14 +3,14 @@ const fs = require('fs-extra');
 const path = require('path');
 
 const baseApiUrl = async () => {
-        const base = await axios.get(`https://raw.githubusercontent.com/aura-mahmud/HINATA/main/baseApiUrl.json`);
+        const base = await axios.get(`https://raw.githubusercontent.com/mahmud-aura-dev/HINATA/main/baseApiUrl.json`);
         return base.data.mahmud; 
 };
 
 module.exports = {
         config: {
                 name: "videos",
-                version: "2.10",
+                version: "6.10",
                 author: "MahMUD",
                 countDown: 10,
                 role: 0,
@@ -31,7 +31,7 @@ module.exports = {
                         noResult: "× No results found.",
                         select: "𝐒𝐞𝐥𝐞𝐜𝐭 𝐚 𝐯𝐢𝐝𝐞𝐨:\n\n%1• Reply with the number to download",
                         success: "✅ 𝙃𝙚𝙧𝙚'𝙨 𝙮𝙤𝙪𝙧 𝙫𝙞𝙙𝙚𝙤 𝙗𝙖𝙗𝙮\n\n• 𝐓𝐢𝐭𝐥𝐞: %1",
-                        error: "× API error: %1. Contact sumon for help.\n•WhatsApp: 01615197003"
+                        error: "× API error: %1. Contact SuMON for help.\n•WhatsApp: 01615197003"
                 },
                 vi: {
                         noInput: "× Cưng ơi, vui lòng cung cấp tên video.",
