@@ -1,138 +1,293 @@
 const axios = require("axios");
-const fs = require('fs-extra');
-const path = require('path');
+const fs = require("fs-extra");
+const path = require("path");
 
 const baseApiUrl = async () => {
-        const base = await axios.get(`https://raw.githubusercontent.com/mahmud-aura-dev/HINATA/main/baseApiUrl.json`);
-        return base.data.mahmud; 
+  const res = await axios.get(
+    "https://raw.githubusercontent.com/mahmud-aura-dev/HINATA/main/baseApiUrl.json",
+    { timeout: 15000 }
+  );
+
+  return res.data.mahmud.replace(/\/+$/, "");
 };
 
 module.exports = {
-        config: {
-                name: "videos",
-                version: "6.10",
-                author: "MahMUD",
-                countDown: 10,
-                role: 0,
-                description: {
-                        en: "Search videos from YouTube and download your choice",
-                        vi: "Tìm kiếm video từ YouTube và tải xuống theo lựa chọn của bạn"
-                },
-                category: "media",
-                guide: {
-                        en: '   {pn} <name>: Enter name to search videos',
-                        vi: '   {pn} <tên>: Nhập tên để tìm kiếm video'
-                }
-        },
+  config: {
+    name: "videos",
+    version: "7.0",
+    author: "Sumon",
+    countDown: 10,
+    role: 0,
+    description: {
+      en: "Search and download YouTube videos"
+    },
+    category: "media",
+    guide: {
+      en: "{pn} <video name>"
+    }
+  },
 
-        langs: {
-                en: {
-                        noInput: "× Baby, please provide a video name.",
-                        noResult: "× No results found.",
-                        select: "𝐒𝐞𝐥𝐞𝐜𝐭 𝐚 𝐯𝐢𝐝𝐞𝐨:\n\n%1• Reply with the number to download",
-                        success: "✅ 𝙃𝙚𝙧𝙚'𝙨 𝙮𝙤𝙪𝙧 𝙫𝙞𝙙𝙚𝙤 𝙗𝙖𝙗𝙮\n\n• 𝐓𝐢𝐭𝐥𝐞: %1",
-                        error: "× API error: %1. Contact SuMON for help.\n•WhatsApp: 01615197003"
-                },
-                vi: {
-                        noInput: "× Cưng ơi, vui lòng cung cấp tên video.",
-                        noResult: "× Không tìm thấy kết quả.",
-                        select: "𝐒𝐞𝐥𝐞𝐜𝐭 𝐚 𝐯𝐢𝐝𝐞𝐨:\n\n%1• Phản hồi bằng số để tải xuống",
-                        success: "✅ Video của cưng đây 😘\n\n• 𝐓𝐢êu đề: %1",
-                        error: "× API error: %1. Contact MahMUD for help.\n•WhatsApp: 01836298139"
-                }
-        },
+  langs: {
+    en: {
+      noInput: "❌ Please provide a video name.",
+      noResult: "❌ No results found.",
+      select: "🎬 VIDEO SEARCH RESULTS\n\n%1\nReply with a number (1-6) to download.",
+      success: "✅ VIDEO DOWNLOADED\n\n🎬 Title: %1",
+      error: "❌ Download Error: %1"
+    }
+  },
 
-        onStart: async function ({ api, event, args, message, getLang, commandName }) {
-                const authorName = String.fromCharCode(77, 97, 104, 77, 85, 68);
-                if (this.config.author !== authorName) {
-                        return api.sendMessage("You are not authorized to change the author name.", event.threadID, event.messageID);
-                }
+  onStart: async function ({
+    api,
+    event,
+    args,
+    message,
+    getLang,
+    commandName
+  }) {
+    const keyWord = args.join(" ").trim();
 
-                const keyWord = args.join(" ");
-                if (!keyWord) return message.reply(getLang("noInput"));
+    if (!keyWord) {
+      return message.reply(getLang("noInput"));
+    }
 
-                try {
-                        api.setMessageReaction("🐤", event.messageID, () => {}, true);
+    const cacheDir = path.join(__dirname, "cache");
+    await fs.ensureDir(cacheDir);
 
-                        const res = await axios.get(`${await baseApiUrl()}/api/ytb/search?q=${encodeURIComponent(keyWord)}`);
-                        const result = res.data.results ? res.data.results.slice(0, 6) : [];
+    const thumbPaths = [];
 
-                        if (!result || result.length === 0) {
-                                api.setMessageReaction("🥹", event.messageID, () => {}, true);
-                                return message.reply(getLang("noResult"));
-                        }
+    try {
+      api.setMessageReaction("⏳", event.messageID, () => {}, true);
 
-                        let listMsg = "";
-                        const attachments = [];
-                        const cacheDir = path.join(__dirname, "cache");
-                        if (!fs.existsSync(cacheDir)) fs.mkdirSync(cacheDir, { recursive: true });
+      const base = await baseApiUrl();
 
-                        for (let i = 0; i < result.length; i++) {
-                                const info = result[i];
-                                const channelName = typeof info.channel === 'object' ? info.channel.name : info.channel;
-                                listMsg += `${i + 1}. ${info.title}\nTime: ${info.time} | Channel: ${channelName || 'N/A'}\n\n`;
-                                
-                                const thumbPath = path.join(cacheDir, `thumb_${event.senderID}_${Date.now()}_${i}.jpg`);
-                                const thumbRes = await axios.get(info.thumbnail, { responseType: "arraybuffer" });
-                                fs.writeFileSync(thumbPath, Buffer.from(thumbRes.data));
-                                attachments.push(fs.createReadStream(thumbPath));
-                        }
-
-                        return message.reply({
-                                body: getLang("select", listMsg),
-                                attachment: attachments
-                        }, (err, info) => {
-                                attachments.forEach(stream => { if (fs.existsSync(stream.path)) fs.unlinkSync(stream.path); });
-                                
-                                global.GoatBot.onReply.set(info.messageID, {
-                                        commandName,
-                                        author: event.senderID,
-                                        result,
-                                        menuMessageID: info.messageID
-                                });
-                        });
-
-                } catch (err) {
-                        console.error("Search Error:", err);
-                        return message.reply(getLang("error", err.message));
-                }
-        },
-
-        onReply: async function ({ event, api, Reply, getLang, message }) {
-                const { result, author, menuMessageID } = Reply;
-                if (event.senderID !== author) return;
-
-                const targetMessageID = menuMessageID || Reply.messageID;
-
-                const choice = parseInt(event.body);
-                if (isNaN(choice) || choice <= 0 || choice > result.length) {
-                        return api.unsendMessage(targetMessageID);
-                }
-
-                api.unsendMessage(targetMessageID);
-                api.setMessageReaction("⌛", event.messageID, () => {}, true);
-
-                const videoID = result[choice - 1].id;
-
-                try {
-                        const res = await axios.get(`${await baseApiUrl()}/api/ytb/get?id=${videoID}&type=video`);
-                        const { title, downloadLink } = res.data.data;
-
-                        const response = await axios({ url: downloadLink, method: 'GET', responseType: 'stream' });
-                        const stream = response.data;
-                        stream.path = `video_${Date.now()}.mp4`;
-
-                        return message.reply({
-                                body: getLang("success", title),
-                                attachment: stream
-                        }, () => {
-                                api.setMessageReaction("✅", event.messageID, () => {}, true);
-                        });
-
-                } catch (err) {
-                        console.error("error:", err);
-                        api.setMessageReaction("❌", event.messageID, () => {}, true);
-                        return message.reply(getLang("error", err.message || "Download failed!"));
-                }
+      const res = await axios.get(
+        `${base}/api/ytb/search`,
+        {
+          params: { q: keyWord },
+          timeout: 30000
         }
+      );
+
+      const result = (res.data.results || []).slice(0, 6);
+
+      if (!result.length) {
+        api.setMessageReaction("🥹", event.messageID, () => {}, true);
+        return message.reply(getLang("noResult"));
+      }
+
+      let listMsg = "";
+
+      for (let i = 0; i < result.length; i++) {
+        const info = result[i];
+
+        const channel =
+          typeof info.channel === "object"
+            ? info.channel?.name
+            : info.channel;
+
+        listMsg +=
+          `${i + 1}. ${info.title}\n` +
+          `⏱ Duration: ${info.time || "N/A"}\n` +
+          `📺 Channel: ${channel || "N/A"}\n\n`;
+
+        if (info.thumbnail) {
+          try {
+            const thumbPath = path.join(
+              cacheDir,
+              `thumb_${event.senderID}_${Date.now()}_${i}.jpg`
+            );
+
+            const thumb = await axios.get(info.thumbnail, {
+              responseType: "arraybuffer",
+              timeout: 20000
+            });
+
+            await fs.writeFile(thumbPath, thumb.data);
+            thumbPaths.push(thumbPath);
+          } catch (e) {
+            console.log("Thumbnail error:", e.message);
+          }
+        }
+      }
+
+      const attachments = thumbPaths.map(file =>
+        fs.createReadStream(file)
+      );
+
+      return message.reply(
+        {
+          body: getLang("select", listMsg),
+          attachment: attachments
+        },
+        (err, info) => {
+          thumbPaths.forEach(file => {
+            fs.remove(file).catch(() => {});
+          });
+
+          if (err || !info?.messageID) {
+            console.error("Menu send error:", err);
+            return;
+          }
+
+          global.GoatBot.onReply.set(info.messageID, {
+            commandName,
+            author: event.senderID,
+            result,
+            menuMessageID: info.messageID
+          });
+        }
+      );
+
+    } catch (err) {
+      console.error("Search Error:", err);
+
+      thumbPaths.forEach(file => {
+        fs.remove(file).catch(() => {});
+      });
+
+      api.setMessageReaction("❌", event.messageID, () => {}, true);
+
+      return message.reply(
+        getLang("error", err.message || "Search failed")
+      );
+    }
+  },
+
+  onReply: async function ({
+    event,
+    api,
+    Reply,
+    getLang,
+    message
+  }) {
+    const {
+      result,
+      author,
+      menuMessageID
+    } = Reply;
+
+    if (event.senderID !== author) return;
+
+    const choice = Number(event.body.trim());
+
+    if (
+      !Number.isInteger(choice) ||
+      choice < 1 ||
+      choice > result.length
+    ) {
+      return message.reply("❌ Invalid selection. Reply with a number from 1 to 6.");
+    }
+
+    const selected = result[choice - 1];
+
+    api.unsendMessage(menuMessageID);
+
+    api.setMessageReaction(
+      "⏳",
+      event.messageID,
+      () => {},
+      true
+    );
+
+    const cacheDir = path.join(__dirname, "cache");
+
+    await fs.ensureDir(cacheDir);
+
+    const filePath = path.join(
+      cacheDir,
+      `video_${Date.now()}.mp4`
+    );
+
+    try {
+      const base = await baseApiUrl();
+
+      const res = await axios.get(
+        `${base}/api/ytb/get`,
+        {
+          params: {
+            id: selected.id,
+            type: "video"
+          },
+          timeout: 60000
+        }
+      );
+
+      const data = res.data?.data;
+
+      if (!data?.downloadLink) {
+        throw new Error("Download link not found");
+      }
+
+      const response = await axios.get(
+        data.downloadLink,
+        {
+          responseType: "stream",
+          timeout: 120000,
+          maxRedirects: 5
+        }
+      );
+
+      if (
+        response.headers["content-type"]?.includes("text/html")
+      ) {
+        throw new Error("Invalid video response from API");
+      }
+
+      await new Promise((resolve, reject) => {
+        const writer = fs.createWriteStream(filePath);
+
+        response.data.pipe(writer);
+
+        writer.on("finish", resolve);
+        writer.on("error", reject);
+        response.data.on("error", reject);
+      });
+
+      const stat = await fs.stat(filePath);
+
+      if (!stat.size) {
+        throw new Error("Downloaded video is empty");
+      }
+
+      const title = data.title || selected.title || "YouTube Video";
+
+      await new Promise((resolve, reject) => {
+        message.reply(
+          {
+            body: getLang("success", title),
+            attachment: fs.createReadStream(filePath)
+          },
+          err => {
+            if (err) reject(err);
+            else resolve();
+          }
+        );
+      });
+
+      api.setMessageReaction(
+        "✅",
+        event.messageID,
+        () => {},
+        true
+      );
+
+    } catch (err) {
+      console.error("Video Download Error:", err);
+
+      api.setMessageReaction(
+        "❌",
+        event.messageID,
+        () => {},
+        true
+      );
+
+      return message.reply(
+        getLang("error", err.message || "Download failed")
+      );
+
+    } finally {
+      await fs.remove(filePath).catch(() => {});
+    }
+  }
 };
