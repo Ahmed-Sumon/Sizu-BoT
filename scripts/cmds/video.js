@@ -1,103 +1,184 @@
 const axios = require("axios");
-const fs = require('fs-extra');
-const path = require('path');
+const fs = require("fs-extra");
+const path = require("path");
 
-const baseApiUrl = async () => {
-        const base = await axios.get(`https://raw.githubusercontent.com/mahmud-aura-dev/HINATA/main/baseApiUrl.json`);
-        return base.data.mahmud; 
-};
+const BASE_URL =
+  "https://raw.githubusercontent.com/mahmud-aura-dev/HINATA/main/baseApiUrl.json";
+
+async function getBaseApi() {
+  const res = await axios.get(BASE_URL, {
+    timeout: 15000
+  });
+
+  if (!res.data || !res.data.mahmud) {
+    throw new Error("Base API URL not found");
+  }
+
+  return res.data.mahmud.replace(/\/+$/, "");
+}
 
 module.exports = {
-        config: {
-                name: "video",
-                aliases: ["v"],
-                version: "6.7",
-                author: "MahMUD",
-                countDown: 10,
-                role: 0,
-                description: {
-                        en: "Download video from YouTube (by name or link)",
-                        vi: "Tải video từ YouTube (theo tên hoặc liên kết)"
-                },
-                category: "media",
-                guide: {
-                        en: '   {pn} <name or link>: Provide video name or link',
-                        vi: '   {pn} <tên hoặc liên kết>: Cung cấp tên hoặc liên kết video'
-                }
-        },
+  config: {
+    name: "video",
+    aliases: ["v"],
+    version: "7.0",
+    author: "Sumon",
+    countDown: 10,
+    role: 0,
+    description: {
+      en: "Download YouTube videos"
+    },
+    category: "media",
+    guide: {
+      en: "{pn} <video name or YouTube link>"
+    }
+  },
 
-        langs: {
-                en: {
-                        noInput: "× Baby, please provide a video name or link!",
-                        noResult: "× No results found.",
-                        success: "✅ 𝙃𝙚𝙧𝙚'𝙨 𝙮𝙤𝙪𝙧 𝙫𝙞𝙙𝙚𝙤 𝙗𝙖𝙗𝙮\n\n• 𝐓𝐢𝐭𝐥𝐞: %1",
-                        error: "× API error: %1. Contact SuMoN for help.\n•WhatsApp: 01615197003"
-                },
-                vi: {
-                        noInput: "× Cưng ơi, vui lòng cung cấp tên hoặc liên kết video!",
-                        noResult: "× Không tìm thấy kết quả.",
-                        success: "✅ Video của cưng đây 😘\n\n• 𝐓𝐢êu đề: %1",
-                        error: "× Lỗi: %1. Liên hệ MahMUD để hỗ trợ.\n•WhatsApp: 01836298139"
-                }
-        },
+  langs: {
+    en: {
+      noInput: "❌ Please enter a video name or link.",
+      noResult: "❌ No video found.",
+      downloading: "⏳ Searching and downloading video...",
+      success: "✅ VIDEO DOWNLOADED\n\n🎬 Title: %1",
+      error: "❌ Download failed: %1"
+    }
+  },
 
-        onStart: async function ({ api, event, args, message, getLang }) {
-                const authorName = String.fromCharCode(77, 97, 104, 77, 85, 68);
-                if (this.config.author !== authorName) {
-                        return api.sendMessage("You are not authorized to change the author name.", event.threadID, event.messageID);
-                }
+  onStart: async function ({ api, event, args, message, getLang }) {
+    const input = args.join(" ").trim();
 
-                const input = args.join(" ");
-                if (!input) return message.reply(getLang("noInput"));
+    if (!input) {
+      return message.reply(getLang("noInput"));
+    }
 
-                try {
-                        api.setMessageReaction("🐤", event.messageID, () => {}, true);
-                        
-                        const apiUrl = await baseApiUrl();
-                        const checkurl = /^(?:https?:\/\/)?(?:m\.|www\.)?(?:youtu\.be\/|youtube\.com\/(?:embed\/|v\/|watch\?v=|watch\?.+&v=|shorts\/))((\w|-){11})(?:\S+)?$/;
-                        let videoID;
+    let filePath;
 
-                        if (checkurl.test(input)) {
-                                videoID = input.match(checkurl)[1];
-                        } else {
-                                const searchRes = await axios.get(`${await baseApiUrl()}/api/ytb/search?q=${encodeURIComponent(input)}`);
-                                const results = searchRes.data.results;
-                                if (!results || results.length === 0) {
-                                        api.setMessageReaction("🥹", event.messageID, () => {}, true);
-                                        return message.reply(getLang("noResult"));
-                                }
-                                videoID = results[0].id;
-                        }
+    try {
+      api.setMessageReaction("⏳", event.messageID, () => {}, true);
 
-                        const cacheDir = path.join(__dirname, "cache");
-                        if (!fs.existsSync(cacheDir)) fs.mkdirSync(cacheDir, { recursive: true });
-                        const filePath = path.join(cacheDir, `video_${Date.now()}.mp4`);
+      const baseApi = await getBaseApi();
 
-                        const res = await axios.get(`${apiUrl}/api/ytb/get?id=${videoID}&type=video`);
-                        const { title, downloadLink } = res.data.data;
+      const youtubeRegex =
+        /(?:https?:\/\/)?(?:www\.|m\.)?(?:youtube\.com\/(?:watch\?v=|shorts\/|embed\/)|youtu\.be\/)([a-zA-Z0-9_-]{11})/;
 
-                        const response = await axios({ url: downloadLink, method: 'GET', responseType: 'stream' });
-                        const writer = fs.createWriteStream(filePath);
-                        response.data.pipe(writer);
+      let videoID;
 
-                        writer.on('finish', () => {
-                                message.reply({
-                                        body: getLang("success", title),
-                                        attachment: fs.createReadStream(filePath)
-                                }, () => {
-                                        api.setMessageReaction("✅", event.messageID, () => {}, true);
-                                        if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
-                                });
-                        });
+      const match = input.match(youtubeRegex);
 
-                        writer.on('error', (err) => {
-                                throw err;
-                        });
+      if (match) {
+        videoID = match[1];
+      } else {
+        const search = await axios.get(
+          `${baseApi}/api/ytb/search`,
+          {
+            params: { q: input },
+            timeout: 20000
+          }
+        );
 
-                } catch (err) {
-                        console.error("error:", err);
-                        api.setMessageReaction("❌", event.messageID, () => {}, true);
-                        return message.reply(getLang("error", err.message || "Download failed!"));
-                }
+        const results = search.data?.results;
+
+        if (!results || !results.length) {
+          api.setMessageReaction("🥹", event.messageID, () => {}, true);
+          return message.reply(getLang("noResult"));
         }
+
+        videoID = results[0].id;
+      }
+
+      const download = await axios.get(
+        `${baseApi}/api/ytb/get`,
+        {
+          params: {
+            id: videoID,
+            type: "video"
+          },
+          timeout: 30000
+        }
+      );
+
+      const data = download.data?.data;
+
+      if (!data?.downloadLink) {
+        throw new Error("Video download link unavailable");
+      }
+
+      const title = data.title || "YouTube Video";
+
+      const cacheDir = path.join(__dirname, "cache");
+
+      await fs.ensureDir(cacheDir);
+
+      filePath = path.join(
+        cacheDir,
+        `video_${Date.now()}.mp4`
+      );
+
+      const response = await axios.get(data.downloadLink, {
+        responseType: "stream",
+        timeout: 60000,
+        maxRedirects: 5
+      });
+
+      if (
+        response.headers["content-type"]?.includes("text/html")
+      ) {
+        throw new Error("API returned an invalid video file");
+      }
+
+      const writer = fs.createWriteStream(filePath);
+
+      await new Promise((resolve, reject) => {
+        response.data.pipe(writer);
+
+        writer.on("finish", resolve);
+        writer.on("error", reject);
+        response.data.on("error", reject);
+      });
+
+      const stat = await fs.stat(filePath);
+
+      if (!stat.size) {
+        throw new Error("Downloaded video is empty");
+      }
+
+      await message.reply(
+        {
+          body: getLang("success", title),
+          attachment: fs.createReadStream(filePath)
+        },
+        async (err) => {
+          if (err) console.error("Send error:", err);
+
+          api.setMessageReaction(
+            err ? "❌" : "✅",
+            event.messageID,
+            () => {},
+            true
+          );
+
+          await fs.remove(filePath).catch(() => {});
+        }
+      );
+
+    } catch (err) {
+      console.error("VIDEO ERROR:", err);
+
+      api.setMessageReaction(
+        "❌",
+        event.messageID,
+        () => {},
+        true
+      );
+
+      return message.reply(
+        getLang("error", err.message || "Unknown error")
+      );
+
+    } finally {
+      if (filePath && await fs.pathExists(filePath)) {
+        // File cleanup is handled after sending.
+      }
+    }
+  }
 };
