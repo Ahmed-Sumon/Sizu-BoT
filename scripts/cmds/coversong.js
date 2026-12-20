@@ -27,61 +27,60 @@ const videos = [
   "https://files.catbox.moe/c6bw3d.mp4"
 ];
 
-const sleep = (ms) =>
-  new Promise(resolve => setTimeout(resolve, ms));
+let currentIndex = 0;
+let isSending = false;
 
 module.exports = {
   config: {
     name: "coversong",
-    aliases: ["cover", "csong"],
-    version: "1.0.0",
+    aliases: ["cv", "cbr", "cs"],
+    version: "3.0.0",
     author: "Sumon",
-    countDown: 30,
+    countDown: 3,
     role: 0,
-    shortDescription: "Cover song collection",
-    longDescription: "Send all cover song videos one by one",
+    shortDescription: "Cover song",
+    longDescription: "Send one cover song per command",
     category: "media"
   },
 
   onStart: async function ({ api, event }) {
     const { threadID, messageID } = event;
 
-    // React to command message
+    if (isSending) return;
+
+    isSending = true;
+
     api.setMessageReaction(
-      "🖤",
+      "⏳",
       messageID,
       () => {},
       true
     );
 
     try {
-      for (let i = 0; i < videos.length; i++) {
-        const url = videos[i];
+      const videoURL = videos[currentIndex];
 
-        // Download video
-        const response = await axios.get(url, {
-          responseType: "stream",
-          timeout: 60000
-        });
+      const response = await axios.get(videoURL, {
+        responseType: "stream",
+        timeout: 60000
+      });
 
-        // Send video one by one
-        await new Promise((resolve, reject) => {
-          api.sendMessage(
-            {
-              body: "🎧 Hear your coversong baby 🖤",
-              attachment: response.data
-            },
-            threadID,
-            (err) => {
-              if (err) reject(err);
-              else resolve();
-            }
-          );
-        });
+      await new Promise((resolve, reject) => {
+        api.sendMessage(
+          {
+            body: "🎧 Hear your coversong baby 🖤",
+            attachment: response.data
+          },
+          threadID,
+          (error) => {
+            if (error) reject(error);
+            else resolve();
+          }
+        );
+      });
 
-        // Small delay between videos
-        await sleep(1200);
-      }
+      // Move to next video only after successful sending
+      currentIndex = (currentIndex + 1) % videos.length;
 
       // Completion reaction
       api.setMessageReaction(
@@ -92,12 +91,9 @@ module.exports = {
       );
 
     } catch (error) {
-      console.error("[COVERSong ERROR]", error);
-
-      api.sendMessage(
-        "❌ Sorry! Coversong sending failed.",
-        threadID
-      );
+      console.error("[COVERSONG ERROR]", error);
+    } finally {
+      isSending = false;
     }
   }
 };
