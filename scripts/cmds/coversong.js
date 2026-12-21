@@ -1,6 +1,5 @@
-"use strict";
-
 const axios = require("axios");
+const { Readable } = require("stream");
 
 const videos = [
   "https://files.catbox.moe/7ph0dh.mp4",
@@ -30,68 +29,93 @@ const videos = [
 let currentIndex = 0;
 let isSending = false;
 
+function bufferToStream(buffer) {
+  const stream = new Readable();
+  stream.push(buffer);
+  stream.push(null);
+  return stream;
+}
+
+function setReaction(api, emoji, messageID) {
+  api.setMessageReaction(
+    emoji,
+    messageID,
+    () => {},
+    true
+  );
+}
+
 module.exports = {
   config: {
     name: "coversong",
     aliases: ["cv", "cbr", "cs"],
-    version: "3.0.0",
+    version: "4.0.0",
     author: "Sumon",
     countDown: 3,
     role: 0,
-    shortDescription: "Cover song",
-    longDescription: "Send one cover song per command",
-    category: "media"
+    shortDescription: "Send cover song video",
+    longDescription: "Sends one cover song video directly to Messenger chat.",
+    category: "media",
+    guide: "{pn}coversong"
   },
 
   onStart: async function ({ api, event }) {
     const { threadID, messageID } = event;
 
-    if (isSending) return;
+    if (isSending) {
+      return;
+    }
 
     isSending = true;
 
-    api.setMessageReaction(
-      "⏳",
-      messageID,
-      () => {},
-      true
-    );
+    setReaction(api, "⏳", messageID);
 
     try {
       const videoURL = videos[currentIndex];
 
+      // Download video as buffer
       const response = await axios.get(videoURL, {
-        responseType: "stream",
-        timeout: 60000
+        responseType: "arraybuffer",
+        timeout: 60000,
+        maxContentLength: 100 * 1024 * 1024
       });
 
+      const videoBuffer = Buffer.from(response.data);
+
+      if (!videoBuffer.length) {
+        throw new Error("Video buffer is empty");
+      }
+
+      // Send video directly to Messenger
       await new Promise((resolve, reject) => {
         api.sendMessage(
           {
-            body: "🎧 Hear your coversong baby 🖤",
-            attachment: response.data
+            body: "🎧 Hear your coversong 🖤",
+            attachment: bufferToStream(videoBuffer)
           },
           threadID,
-          (error) => {
-            if (error) reject(error);
-            else resolve();
+          (error, info) => {
+            if (error) {
+              return reject(error);
+            }
+
+            resolve(info);
           }
         );
       });
 
-      // Move to next video only after successful sending
+      // Next video after successful sending
       currentIndex = (currentIndex + 1) % videos.length;
 
-      // Completion reaction
-      api.setMessageReaction(
-        "🖤",
-        messageID,
-        () => {},
-        true
-      );
+      // Success reaction
+      setReaction(api, "🖤", messageID);
 
     } catch (error) {
       console.error("[COVERSONG ERROR]", error);
+
+      // Error reaction
+      setReaction(api, "❌", messageID);
+
     } finally {
       isSending = false;
     }
