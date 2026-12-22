@@ -215,9 +215,9 @@ module.exports = {
     // 𝐑𝐀𝐍𝐃𝐎𝐌 𝐆𝐈𝐅
     // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
     const gifURLs = [
-      "https://i.imgur.com/Xw6JTfn.gif",
-      "https://i.imgur.com/mW0yjZb.gif",
-      "https://i.imgur.com/KQBcxOV.gif"
+      "https://files.catbox.moe/r7gngy.gif",
+      "https://files.catbox.moe/pzniiq.gif",
+      "https://files.catbox.moe/xjq0ea.gif"
     ];
 
     const randomGifURL =
