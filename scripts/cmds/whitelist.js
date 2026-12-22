@@ -4,8 +4,8 @@ const path = require("path");
 
 const cfg = global.GoatBot.config;
 
-const GIF_ON = "https://files.catbox.moe/fdnbo4.gif";
-const GIF_OFF = "https://files.catbox.moe/rq14fa.gif";
+const GIF_ON = "https://files.catbox.moe/l44lq7.gif";
+const GIF_OFF = "https://files.catbox.moe/3wtbbb.gif";
 
 // Whitelist storage
 const store = () => {
