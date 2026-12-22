@@ -1,5 +1,10 @@
+"use strict";
+
 const axios = require("axios");
-const { Readable } = require("stream");
+const fs = require("fs-extra");
+const path = require("path");
+
+const CACHE_DIR = path.join(__dirname, "cache");
 
 const videos = [
   "https://files.catbox.moe/7ph0dh.mp4",
@@ -29,32 +34,16 @@ const videos = [
 let currentIndex = 0;
 let isSending = false;
 
-function bufferToStream(buffer) {
-  const stream = new Readable();
-  stream.push(buffer);
-  stream.push(null);
-  return stream;
-}
-
-function setReaction(api, emoji, messageID) {
-  api.setMessageReaction(
-    emoji,
-    messageID,
-    () => {},
-    true
-  );
-}
-
 module.exports = {
   config: {
     name: "coversong",
     aliases: ["cv", "cbr", "cs"],
-    version: "4.0.0",
+    version: "5.0.0",
     author: "Sumon",
     countDown: 3,
     role: 0,
     shortDescription: "Send cover song video",
-    longDescription: "Sends one cover song video directly to Messenger chat.",
+    longDescription: "Send MP4 cover songs directly in Messenger",
     category: "media",
     guide: "{pn}coversong"
   },
@@ -62,36 +51,66 @@ module.exports = {
   onStart: async function ({ api, event }) {
     const { threadID, messageID } = event;
 
-    if (isSending) {
-      return;
-    }
+    if (isSending) return;
 
     isSending = true;
 
-    setReaction(api, "⏳", messageID);
+    let filePath;
+
+    const reaction = (emoji) => {
+      api.setMessageReaction(
+        emoji,
+        messageID,
+        () => {},
+        true
+      );
+    };
 
     try {
+      reaction("⏳");
+
+      await fs.ensureDir(CACHE_DIR);
+
       const videoURL = videos[currentIndex];
 
-      // Download video as buffer
+      filePath = path.join(
+        CACHE_DIR,
+        `coversong_${Date.now()}.mp4`
+      );
+
+      // Download actual MP4 file
       const response = await axios.get(videoURL, {
-        responseType: "arraybuffer",
-        timeout: 60000,
-        maxContentLength: 100 * 1024 * 1024
+        responseType: "stream",
+        timeout: 120000
       });
 
-      const videoBuffer = Buffer.from(response.data);
+      await new Promise((resolve, reject) => {
+        const writer = fs.createWriteStream(filePath);
 
-      if (!videoBuffer.length) {
-        throw new Error("Video buffer is empty");
+        response.data.pipe(writer);
+
+        writer.on("finish", resolve);
+        writer.on("error", reject);
+        response.data.on("error", reject);
+      });
+
+      // Check downloaded file
+      const stats = await fs.stat(filePath);
+
+      if (!stats.size) {
+        throw new Error("Downloaded video is empty");
       }
 
-      // Send video directly to Messenger
+      // Send as MP4 attachment
       await new Promise((resolve, reject) => {
+        const videoStream = fs.createReadStream(filePath);
+
+        videoStream.on("error", reject);
+
         api.sendMessage(
           {
             body: "🎧 Hear your coversong 🖤",
-            attachment: bufferToStream(videoBuffer)
+            attachment: videoStream
           },
           threadID,
           (error, info) => {
@@ -107,16 +126,22 @@ module.exports = {
       // Next video after successful sending
       currentIndex = (currentIndex + 1) % videos.length;
 
-      // Success reaction
-      setReaction(api, "🖤", messageID);
+      reaction("🖤");
 
     } catch (error) {
-      console.error("[COVERSONG ERROR]", error);
+      console.error(
+        "[COVERSONG ERROR]",
+        error.message
+      );
 
-      // Error reaction
-      setReaction(api, "❌", messageID);
+      reaction("❌");
 
     } finally {
+      // Remove temporary downloaded file
+      if (filePath) {
+        await fs.remove(filePath).catch(() => {});
+      }
+
       isSending = false;
     }
   }
