@@ -1,113 +1,292 @@
-const axios = require("axios");
+"use strict";
+
 const fs = require("fs-extra");
 const path = require("path");
+const axios = require("axios");
 const { createCanvas, loadImage } = require("canvas");
+
+const CACHE = path.join(__dirname, "cache");
+
+const MAX_MEMBERS = 250;
+const COLS = 10;
+const CELL = 150;
+const HEADER = 180;
+const FOOTER = 75;
 
 module.exports = {
   config: {
     name: "gcimg",
-    version: "1.0",
+    aliases: ["groupimg", "gcpp"],
+    version: "3.0.0",
     author: "Sumon",
+    countDown: 30,
     role: 0,
-    countDown: 15,
-    category: "fun",
-    shortDescription: "All group members PP in one photo",
-    guide: "{pn}"
+    shortDescription: "Group member profile collage",
+    longDescription: "Create HD group member profile collage",
+    category: "group"
   },
 
-  onStart: async function ({ api, event }) {
-    const file = path.join(__dirname, "cache", `gcimg_${event.threadID}.png`);
+  onStart: async function ({ api, event, message }) {
+    let output;
 
     try {
-      await fs.ensureDir(path.dirname(file));
+      await fs.ensureDir(CACHE);
 
-      const info = await api.getThreadInfo(event.threadID);
-      const members = info.userInfo || [];
-      const ids = info.participantIDs || members.map(m => m.id);
+      const info = await new Promise((resolve, reject) => {
+        api.getThreadInfo(event.threadID, (err, data) => {
+          if (err) reject(err);
+          else resolve(data);
+        });
+      });
 
-      const profiles = [];
+      const members = info.participantIDs || [];
 
-      for (const id of ids) {
-        try {
-          const data = await api.getUserInfo(id);
-          const url = data[id]?.thumbSrc || data[id]?.profileUrl;
-
-          if (url) {
-            const response = await axios.get(url, {
-              responseType: "arraybuffer",
-              timeout: 10000
-            });
-            profiles.push(await loadImage(response.data));
-          }
-        } catch (e) {}
+      if (!members.length) {
+        return message.reply("❌ No group members found!");
       }
 
-      if (!profiles.length) {
-        throw new Error("No profile pictures found");
-      }
+      const selected = members.slice(0, MAX_MEMBERS);
+      const total = selected.length;
 
-      const size = 120;
-      const gap = 8;
-      const padding = 25;
-      const columns = 7;
-      const rows = Math.ceil(profiles.length / columns);
-
-      const width = padding * 2 + columns * (size + gap) - gap;
-      const height = padding * 2 + rows * (size + gap) - gap + 70;
+      const rows = Math.ceil(total / COLS);
+      const width = COLS * CELL;
+      const height = HEADER + rows * CELL + FOOTER;
 
       const canvas = createCanvas(width, height);
       const ctx = canvas.getContext("2d");
 
+      // Background
       const bg = ctx.createLinearGradient(0, 0, width, height);
-      bg.addColorStop(0, "#080d25");
-      bg.addColorStop(1, "#25104a");
+      bg.addColorStop(0, "#050b18");
+      bg.addColorStop(0.5, "#102744");
+      bg.addColorStop(1, "#030812");
 
       ctx.fillStyle = bg;
       ctx.fillRect(0, 0, width, height);
 
-      profiles.forEach((img, i) => {
-        const x = padding + (i % columns) * (size + gap);
-        const y = padding + Math.floor(i / columns) * (size + gap);
-
-        ctx.save();
+      // Decorative circles
+      for (let i = 0; i < 20; i++) {
         ctx.beginPath();
-        ctx.arc(x + size / 2, y + size / 2, size / 2, 0, Math.PI * 2);
-        ctx.clip();
-        ctx.drawImage(img, x, y, size, size);
-        ctx.restore();
+        ctx.arc(
+          Math.random() * width,
+          Math.random() * height,
+          Math.random() * 5 + 2,
+          0,
+          Math.PI * 2
+        );
+        ctx.fillStyle = "rgba(40,180,255,0.12)";
+        ctx.fill();
+      }
 
-        ctx.strokeStyle = "#00d9ff";
-        ctx.lineWidth = 4;
-        ctx.beginPath();
-        ctx.arc(x + size / 2, y + size / 2, size / 2, 0, Math.PI * 2);
-        ctx.stroke();
+      // Header
+      ctx.textAlign = "center";
+      ctx.fillStyle = "#ffffff";
+      ctx.font = "bold 43px Arial";
+
+      const groupName = info.threadName || "GROUP MEMBERS";
+      ctx.fillText(
+        groupName.length > 25
+          ? groupName.substring(0, 25) + "..."
+          : groupName,
+        width / 2,
+        65
+      );
+
+      ctx.font = "bold 27px Arial";
+      ctx.fillStyle = "#36caff";
+      ctx.fillText("GROUP PROFILE COLLECTION", width / 2, 112);
+
+      ctx.font = "bold 22px Arial";
+      ctx.fillStyle = "#ffffff";
+      ctx.fillText(`TOTAL MEMBERS : ${members.length}`, width / 2, 153);
+
+      // Fetch user information
+      const userInfo = await new Promise(resolve => {
+        api.getUserInfo(selected, (err, data) => {
+          resolve(err ? {} : data || {});
+        });
       });
 
-      ctx.fillStyle = "#00d9ff";
-      ctx.font = "bold 24px Arial";
+      let loaded = 0;
+
+      // Profile picture loader
+      async function getProfile(uid) {
+        const user = userInfo[uid] || {};
+        const urls = [
+          user.thumbSrc,
+          user.profileUrl,
+          user.avatar,
+          `https://graph.facebook.com/${uid}/picture?type=large`
+        ].filter(Boolean);
+
+        for (const url of urls) {
+          try {
+            const response = await axios.get(url, {
+              responseType: "arraybuffer",
+              timeout: 12000,
+              maxRedirects: 5,
+              headers: {
+                "User-Agent": "Mozilla/5.0"
+              }
+            });
+
+            const image = await loadImage(
+              Buffer.from(response.data)
+            );
+
+            if (image.width > 0 && image.height > 0) {
+              return image;
+            }
+          } catch (e) {}
+        }
+
+        return null;
+      }
+
+      // Process in batches
+      const BATCH_SIZE = 10;
+
+      for (let start = 0; start < total; start += BATCH_SIZE) {
+        const batch = selected.slice(start, start + BATCH_SIZE);
+
+        const results = await Promise.all(
+          batch.map(async uid => ({
+            uid,
+            image: await getProfile(uid)
+          }))
+        );
+
+        for (const result of results) {
+          const index = selected.indexOf(result.uid);
+
+          const x = (index % COLS) * CELL;
+          const y = HEADER + Math.floor(index / COLS) * CELL;
+
+          const centerX = x + CELL / 2;
+          const imageY = y + 7;
+          const radius = 49;
+
+          // Card
+          ctx.fillStyle = "rgba(16,39,65,0.95)";
+          ctx.fillRect(x + 5, y + 4, CELL - 10, CELL - 8);
+
+          // Profile image
+          ctx.save();
+          ctx.beginPath();
+          ctx.arc(centerX, imageY + radius, radius, 0, Math.PI * 2);
+          ctx.clip();
+
+          if (result.image) {
+            const img = result.image;
+            const scale = Math.max(
+              (radius * 2) / img.width,
+              (radius * 2) / img.height
+            );
+
+            const w = img.width * scale;
+            const h = img.height * scale;
+
+            ctx.drawImage(
+              img,
+              centerX - w / 2,
+              imageY + radius - h / 2,
+              w,
+              h
+            );
+
+            loaded++;
+          } else {
+            ctx.fillStyle = "#244665";
+            ctx.fillRect(
+              centerX - radius,
+              imageY,
+              radius * 2,
+              radius * 2
+            );
+
+            ctx.fillStyle = "#ffffff";
+            ctx.font = "bold 35px Arial";
+            ctx.textAlign = "center";
+            ctx.fillText("?", centerX, imageY + radius + 12);
+          }
+
+          ctx.restore();
+
+          // Circle border
+          ctx.beginPath();
+          ctx.arc(centerX, imageY + radius, radius, 0, Math.PI * 2);
+          ctx.strokeStyle = "#39caff";
+          ctx.lineWidth = 4;
+          ctx.stroke();
+
+          // Member name
+          const user = userInfo[result.uid] || {};
+          let name = user.name || `Member ${index + 1}`;
+
+          if (name.length > 17) {
+            name = name.substring(0, 15) + "...";
+          }
+
+          ctx.fillStyle = "#ffffff";
+          ctx.font = "bold 13px Arial";
+          ctx.textAlign = "center";
+          ctx.fillText(name, centerX, y + 125);
+
+          // Member number
+          ctx.fillStyle = "#43caff";
+          ctx.font = "11px Arial";
+          ctx.fillText(`#${index + 1}`, centerX, y + 143);
+        }
+      }
+
+      // Footer
+      ctx.fillStyle = "#38caff";
+      ctx.font = "bold 20px Arial";
       ctx.textAlign = "center";
-      ctx.fillText("GROUP PHOTO", width / 2, height - 18);
-
-      await fs.writeFile(file, canvas.toBuffer("image/png"));
-
-      return api.sendMessage(
-        {
-          body: `💙 GROUP PP COLLECTION\n👥 ${profiles.length} Profile Pictures`,
-          attachment: fs.createReadStream(file)
-        },
-        event.threadID,
-        () => fs.unlink(file).catch(() => {}),
-        event.messageID
+      ctx.fillText(
+        `LOADED ${loaded}/${total} PROFILE PICTURES`,
+        width / 2,
+        height - 42
       );
+
+      ctx.fillStyle = "#ffffff";
+      ctx.font = "bold 16px Arial";
+      ctx.fillText(
+        "POWERED BY SUMON",
+        width / 2,
+        height - 15
+      );
+
+      output = path.join(
+        CACHE,
+        `gcimg_${Date.now()}.jpg`
+      );
+
+      await fs.writeFile(
+        output,
+        canvas.toBuffer("image/jpeg", { quality: 0.88 })
+      );
+
+      await message.reply({
+        body:
+          `✨ GROUP IMAGE CREATED\n\n` +
+          `👥 Total Members: ${members.length}\n` +
+          `🖼️ Loaded PP: ${loaded}/${total}\n` +
+          `👑 Developer: Sumon`,
+        attachment: fs.createReadStream(output)
+      });
 
     } catch (error) {
-      console.error(error);
-
-      return api.sendMessage(
-        "❌ Group photo তৈরি করা যায়নি!\nআমার বসের সাথে যোগাযোগ করো: 01615197003",
-        event.threadID,
-        event.messageID
+      console.error("GCIMG ERROR:", error);
+      return message.reply(
+        "❌ GCIMG ERROR: " + (error.message || "Unknown error")
       );
+    } finally {
+      if (output) {
+        setTimeout(() => {
+          fs.remove(output).catch(() => {});
+        }, 60000);
+      }
     }
   }
 };
