@@ -4,283 +4,203 @@ const fs = require("fs-extra");
 const path = require("path");
 const axios = require("axios");
 
+const GIFS = [
+  "https://files.catbox.moe/r7gngy.gif",
+  "https://files.catbox.moe/pzniiq.gif",
+  "https://files.catbox.moe/xjq0ea.gif"
+];
+
 module.exports = {
   config: {
     name: "help",
     aliases: ["menu", "commands"],
-    version: "9.0",
+    version: "10.0.0",
     author: "Sumon",
-    shortDescription: "Show all commands",
-    longDescription: "Stylish command menu with random GIF",
+    countDown: 3,
+    role: 0,
+    shortDescription: "Show all bot commands",
+    longDescription: "Complete GoatBot-Pro command menu",
     category: "system",
     guide: "{pn}help [command name]"
   },
 
-  onStart: async function ({ message, args, prefix }) {
-    const allCommands = global.GoatBot.commands;
+  onStart: async function ({ api, event, args }) {
+    const threadID = event.threadID;
+    const commands = global.GoatBot.commands;
 
-    if (!allCommands) {
-      return message.reply("Command list is unavailable!");
-    }
-
-    // FANCY FONT
-    const fancyFont = (str) => {
-      const normal =
-        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
-
-      const fancy =
-        "𝐀𝐁𝐂𝐃𝐄𝐅𝐆𝐇𝐈𝐉𝐊𝐋𝐌𝐍𝐎𝐏𝐐𝐑𝐒𝐓𝐔𝐕𝐖𝐗𝐘𝐙" +
-        "𝐚𝐛𝐜𝐝𝐞𝐟𝐠𝐡𝐢𝐣𝐤𝐥𝐦𝐧𝐨𝐩𝐪𝐫𝐬𝐭𝐮𝐯𝐰𝐱𝐲𝐳";
-
-      return String(str).split("").map(char => {
-        const index = normal.indexOf(char);
-        return index === -1 ? char : fancy[index];
-      }).join("");
-    };
-
-    const categoryFont = (str) =>
-      fancyFont(String(str).toUpperCase());
-
-    const cleanCategory = (str) =>
-      String(str || "Others").trim().toLowerCase();
-
-    // COMMAND SEARCH
-    if (args[0]) {
-      const search = args[0].toLowerCase();
-
-      const cmd =
-        allCommands.get(search) ||
-        [...allCommands.values()].find(c =>
-          c.config?.aliases?.some(
-            alias => String(alias).toLowerCase() === search
-          )
-        );
-
-      if (!cmd) {
-        return message.reply(
-`╭━━━━━━━━━━━━━━━━━━━━╮
-┃ ❌ COMMAND NOT FOUND
-╰━━━━━━━━━━━━━━━━━━━━╯
-
-✦ Command: ${search}
-
-➤ Try ${prefix}help`
-        );
-      }
-
-      const config = cmd.config;
-
-      const guide =
-        typeof config.guide === "string"
-          ? config.guide.replace(/\{pn\}/g, prefix + config.name)
-          : prefix + config.name;
-
-      return message.reply(
-`╭━━━━━━━━━━━━━━━━━━━━╮
-┃ 🧩 𝐂𝐎𝐌𝐌𝐀𝐍𝐃 𝐈𝐍𝐅𝐎
-╰━━━━━━━━━━━━━━━━━━━━╯
-
-✦ Name: ${fancyFont(config.name)}
-✦ Aliases: ${config.aliases?.join(", ") || "None"}
-✦ Category: ${categoryFont(config.category || "Others")}
-✦ Version: ${config.version || "1.0"}
-✦ Author: ${config.author || "Sumon"}
-
-━━━━━━━━━━━━━━━━━━━━
-
-📌 USAGE
-➤ ${guide}
-
-📝 DESCRIPTION
-➤ ${config.longDescription ||
-  config.shortDescription ||
-  "No description available."}
-
-━━━━━━━━━━━━━━━━━━━━
-👑 ${prefix}help`
+    if (!commands || commands.size === 0) {
+      return api.sendMessage(
+        "❌ No commands found in the bot.",
+        threadID
       );
     }
 
-    // CATEGORY GROUPING
+    const commandList = Array.from(commands.values());
+    const requested = args[0]?.toLowerCase();
+
+    // Specific command information
+    if (requested) {
+      const cmd = commandList.find(command => {
+        const config = command.config || {};
+        return (
+          config.name?.toLowerCase() === requested ||
+          (config.aliases || []).some(
+            alias => alias.toLowerCase() === requested
+          )
+        );
+      });
+
+      if (!cmd) {
+        return api.sendMessage(
+          `❌ Command "${requested}" not found.`,
+          threadID
+        );
+      }
+
+      const config = cmd.config || {};
+
+      const info = `
+╭──────『 COMMAND INFO 』
+│
+│ ✦ Name: ${config.name || "Unknown"}
+│ ✦ Author: ${config.author || "Unknown"}
+│ ✦ Version: ${config.version || "1.0"}
+│ ✦ Category: ${config.category || "Other"}
+│ ✦ Role: ${config.role ?? 0}
+│ ✦ Aliases: ${(config.aliases || []).join(", ") || "None"}
+│
+│ ✦ Description:
+│ ${config.longDescription || config.shortDescription || "No description"}
+│
+│ ✦ Guide:
+│ ${config.guide || "No guide available"}
+│
+╰──────────────────
+`;
+
+      return api.sendMessage(info, threadID);
+    }
+
+    // Group commands by category
     const categories = {};
 
-    for (const [name, cmd] of allCommands) {
-      if (!cmd?.config) continue;
-
-      const category = cleanCategory(cmd.config.category);
+    for (const cmd of commandList) {
+      const config = cmd.config || {};
+      const category = config.category || "Other";
 
       if (!categories[category]) {
         categories[category] = [];
       }
 
-      categories[category].push(name);
+      categories[category].push(config.name || "Unknown");
     }
 
-    // SORT CATEGORIES
-    const sortedCategories = Object.keys(categories).sort();
+    const totalCommands = commandList.length;
+    const totalCategories = Object.keys(categories).length;
 
-    for (const category of sortedCategories) {
-      categories[category].sort((a, b) =>
-        String(a).localeCompare(String(b))
-      );
-    }
+    let menu = `
+╭━━━━━━━━━━━━━━━━━━╮
+       ✦  HELP MENU ✦
+╰━━━━━━━━━━━━━━━━━━╯
 
-    const totalCommands = Object.values(categories)
-      .reduce((total, commands) => total + commands.length, 0);
+👑 BOT NAME: GOATBOT PRO
+⚡ FRAMEWORK: ERYXENX
+🔧 FCA: @eryxenxdev/fca-v2
+📦 VERSION: 7.1.0
 
-    // MAIN MENU
-    let msg =
-`╭━━━━━━━━━━━━━━━━━━━━━━╮
-┃ 👑 𝐒𝐈𝐙𝐔 𝐁𝐎𝐓 𝐌𝐄𝐍𝐔
-╰━━━━━━━━━━━━━━━━━━━━━━╯
+╭━━━━━━━━━━━━━━━━━━╮
+│ ✦ TOTAL COMMANDS: ${totalCommands}
+│ ✦ TOTAL CATEGORY: ${totalCategories}
+│ ✦ PREFIX: ${global.GoatBot.config?.prefix || "Not Set"}
+│ ✦ DEVELOPER: SUMON
+╰━━━━━━━━━━━━━━━━━━╯
 
-┏━━━━━━━━━━━━━━━━━━━━━━┓
-┃ 🤖 𝐂𝐎𝐌𝐌𝐀𝐍𝐃 𝐈𝐍𝐅𝐎
-┣━━━━━━━━━━━━━━━━━━━━━━┫
-┃ ✦ Prefix: ${prefix}
-┃ ✦ Total: ${totalCommands} Commands
-┃ ✦ Author: 𝐒𝐔𝐌𝐎𝐍
-┃ ✦ Version: 9.0
-┗━━━━━━━━━━━━━━━━━━━━━━┛
-
-💠 𝐀𝐋𝐋 𝐂𝐎𝐌𝐌𝐀𝐍𝐃𝐒
 `;
 
-    // CATEGORY MENU
-    for (const category of sortedCategories) {
-      msg += `\n╭─── ${categoryFont(category)} ───╮\n`;
+    for (const category of Object.keys(categories).sort()) {
+      const list = categories[category].sort();
 
-      for (const name of categories[category]) {
-        msg += `│ ⎙ ${fancyFont(name)}\n`;
+      menu += `\n╭────『 ${category.toUpperCase()} 』\n`;
+
+      for (let i = 0; i < list.length; i++) {
+        menu += `│ ${i + 1}. ${list[i]}\n`;
       }
 
-      msg += "╰────────────────────╯\n";
+      menu += `╰────────────────\n`;
     }
 
-    // FOOTER
-    msg +=
-`
-╭━━━━━━━━━━━━━━━━━━━━━━╮
-┃ 📖 𝐇𝐎𝐖 𝐓𝐎 𝐔𝐒𝐄
-╰━━━━━━━━━━━━━━━━━━━━━━╯
+    menu += `
+╭━━━━━━━━━━━━━━━━━━╮
+│ ✦ COMMAND DETAILS
+│ Type: ${global.GoatBot.config?.prefix || "-"}help command
+│ Example: -help ping
+│
+│ ✦ POWERED BY SUMON
+╰━━━━━━━━━━━━━━━━━━╯
+`;
 
-➤ ${prefix}help
-➤ ${prefix}help command
-
-💡 EXAMPLE:
-➤ ${prefix}help weather
-➤ ${prefix}help ai
-
-━━━━━━━━━━━━━━━━━━━━━━
-👑 𝐒𝐈𝐙𝐔 𝐁𝐎𝐓
-⚡ 𝐒𝐓𝐀𝐘 𝐀𝐂𝐓𝐈𝐕𝐄 • 𝐄𝐍𝐉𝐎𝐘`;
-
-    // SPLIT LONG MESSAGE
-    const MAX_LENGTH = 18000;
+    // Send menu text separately
+    const chunkSize = 18000;
     const chunks = [];
 
-    let current = "";
-
-    for (const line of msg.split("\n")) {
-      if ((current + line + "\n").length > MAX_LENGTH) {
-        if (current) chunks.push(current);
-        current = "";
-      }
-
-      current += line + "\n";
+    for (let i = 0; i < menu.length; i += chunkSize) {
+      chunks.push(menu.substring(i, i + chunkSize));
     }
 
-    if (current) chunks.push(current);
+    const sendChunk = (index) => {
+      if (index >= chunks.length) {
+        return sendRandomGif();
+      }
 
-    // SEND ALL MENU TEXT FIRST
-    for (let i = 0; i < chunks.length; i++) {
-      try {
-        await message.reply(chunks[i]);
-
-        if (i < chunks.length - 1) {
-          await new Promise(resolve =>
-            setTimeout(resolve, 1000)
-          );
+      api.sendMessage(chunks[index], threadID, (err) => {
+        if (err) {
+          console.error("Help text error:", err);
+          return;
         }
-      } catch (error) {
-        console.error("[HELP TEXT ERROR]", error);
-        return;
-      }
-    }
 
-    // RANDOM GIF SOURCES
-    const gifURLs = [
-      "https://files.catbox.moe/r7gngy.gif",
-      "https://files.catbox.moe/pzniiq.gif",
-      "https://files.catbox.moe/xjq0ea.gif"
-    ];
+        sendChunk(index + 1);
+      });
+    };
 
-    // GIF CACHE
-    const cacheDir = path.join(__dirname, "cache");
+    // Download and send random GIF separately
+    const sendRandomGif = async () => {
+      const gifURL = GIFS[Math.floor(Math.random() * GIFS.length)];
 
-    try {
-      await fs.ensureDir(cacheDir);
+      const cacheDir = path.join(__dirname, "cache");
+      const gifPath = path.join(cacheDir, "help.gif");
 
-      const shuffled = [...gifURLs].sort(
-        () => Math.random() - 0.5
-      );
+      try {
+        await fs.ensureDir(cacheDir);
 
-      let gifSent = false;
+        const response = await axios.get(gifURL, {
+          responseType: "arraybuffer",
+          timeout: 30000,
+          headers: {
+            "User-Agent": "Mozilla/5.0"
+          }
+        });
 
-      // TRY GIF SOURCES
-      for (const url of shuffled) {
-        try {
-          const filename = path.basename(
-            new URL(url).pathname
-          );
+        await fs.writeFile(gifPath, response.data);
 
-          const gifPath = path.join(cacheDir, filename);
-
-          // DOWNLOAD GIF
-          if (
-            !(await fs.pathExists(gifPath)) ||
-            (await fs.stat(gifPath)).size < 1000
-          ) {
-            await fs.remove(gifPath);
-
-            const response = await axios.get(url, {
-              responseType: "arraybuffer",
-              timeout: 30000,
-              maxRedirects: 5,
-              headers: {
-                "User-Agent": "Mozilla/5.0"
-              }
-            });
-
-            if (!response.data || response.data.length < 1000) {
-              throw new Error("Invalid GIF data");
+        api.sendMessage(
+          {
+            attachment: fs.createReadStream(gifPath)
+          },
+          threadID,
+          (err) => {
+            if (err) {
+              console.error("GIF sending error:", err);
             }
 
-            await fs.writeFile(gifPath, response.data);
+            fs.remove(gifPath).catch(() => {});
           }
+        );
 
-          // SEND GIF SEPARATELY
-          await message.reply({
-            attachment: fs.createReadStream(gifPath)
-          });
-
-          gifSent = true;
-          break;
-
-        } catch (error) {
-          console.error(
-            "[HELP GIF ERROR]",
-            error.message
-          );
-        }
+      } catch (error) {
+        console.error("GIF download error:", error.message);
       }
+    };
 
-      if (!gifSent) {
-        console.log("[HELP] All GIF sources failed.");
-      }
-
-    } catch (error) {
-      console.error("[HELP CACHE ERROR]", error);
-    }
+    sendChunk(0);
   }
 };
