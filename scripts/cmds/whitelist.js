@@ -1,13 +1,15 @@
+"use strict";
+
 const fs = require("fs-extra");
 const axios = require("axios");
 const path = require("path");
+const { Readable } = require("stream");
 
 const cfg = global.GoatBot.config;
 
 const GIF_ON = "https://files.catbox.moe/l44lq7.gif";
 const GIF_OFF = "https://files.catbox.moe/3wtbbb.gif";
 
-// Whitelist storage
 const store = () => {
   const wl = (cfg.whiteListMode ||= {
     enable: false,
@@ -26,7 +28,6 @@ const store = () => {
   return wl;
 };
 
-// Save config
 const persist = () => {
   fs.writeFileSync(
     global.client.dirConfig,
@@ -34,7 +35,6 @@ const persist = () => {
   );
 };
 
-// Select target users
 const pickTargets = (event, args) => {
   const tagged = Object.keys(event.mentions || {});
 
@@ -47,7 +47,6 @@ const pickTargets = (event, args) => {
   return args.filter(id => /^\d+$/.test(id));
 };
 
-// Get user names
 const labelUsers = async (usersData, ids) => {
   const rows = await Promise.all(
     ids.map(async id => {
@@ -64,29 +63,36 @@ const labelUsers = async (usersData, ids) => {
   return rows.join("\n");
 };
 
-// Direct GIF sender
+// Download GIF as Buffer and send
 async function sendWithGif(api, threadID, messageID, text, gifLink) {
-  let stream;
-
   try {
     const response = await axios.get(gifLink, {
-      responseType: "stream",
+      responseType: "arraybuffer",
       timeout: 30000,
-      maxRedirects: 5
+      maxRedirects: 5,
+      headers: {
+        "User-Agent": "Mozilla/5.0"
+      }
     });
 
-    stream = response.data;
+    const buffer = Buffer.from(response.data);
 
-    api.sendMessage(
+    if (!buffer.length) {
+      throw new Error("Empty GIF buffer");
+    }
+
+    const attachment = Readable.from(buffer);
+
+    return api.sendMessage(
       {
         body: text,
-        attachment: stream
+        attachment
       },
       threadID,
-      err => {
-        if (err) {
-          console.error("[WHITELIST GIF]", err);
-          api.sendMessage(text, threadID);
+      error => {
+        if (error) {
+          console.error("[WHITELIST SEND ERROR]", error);
+          api.sendMessage(text, threadID, null, messageID);
         }
       },
       messageID
@@ -95,11 +101,12 @@ async function sendWithGif(api, threadID, messageID, text, gifLink) {
   } catch (error) {
     console.error("[WHITELIST GIF ERROR]", error.message);
 
-    if (stream && typeof stream.destroy === "function") {
-      stream.destroy();
-    }
-
-    return api.sendMessage(text, threadID, null, messageID);
+    return api.sendMessage(
+      text,
+      threadID,
+      null,
+      messageID
+    );
   }
 }
 
@@ -107,18 +114,18 @@ module.exports = {
   config: {
     name: "whitelist",
     aliases: ["wl"],
-    version: "2.0",
+    version: "2.1",
     author: "Sumon",
     countDown: 5,
     role: 2,
     category: "owner",
 
     shortDescription: {
-      en: "Manage whitelist mode and allowed users"
+      en: "Manage whitelist mode"
     },
 
     longDescription: {
-      en: "Enable or disable whitelist mode and manage allowed users"
+      en: "Enable, disable and manage whitelist users"
     },
 
     guide: {
@@ -136,15 +143,11 @@ module.exports = {
       on: "🟢 WHITELIST MODE IS NOW ON",
       off: "🔴 WHITELIST MODE IS NOW OFF",
       status: "📋 WHITELIST STATUS: %1",
-
-      noTarget: "⚠️ Please provide a UID, tag someone or reply to a message.",
-
+      noTarget: "⚠️ Please provide a UID, tag someone or reply.",
       added: "✅ SUCCESSFULLY ADDED %1 USER(S):\n%2",
       existed: "ℹ️ ALREADY WHITELISTED (%1):\n%2",
-
       removed: "🗑 SUCCESSFULLY REMOVED %1 USER(S):\n%2",
       missing: "ℹ️ NOT FOUND IN WHITELIST (%1):\n%2",
-
       list: "👥 WHITELIST USERS (%1):\n%2",
       empty: " (Nobody yet)"
     },
@@ -153,15 +156,11 @@ module.exports = {
       on: "🟢 হোয়াইটলিস্ট মোড চালু হয়েছে",
       off: "🔴 হোয়াইটলিস্ট মোড বন্ধ হয়েছে",
       status: "📋 হোয়াইটলিস্ট স্ট্যাটাস: %1",
-
       noTarget: "⚠️ UID দিন, কাউকে ট্যাগ করুন অথবা রিপ্লাই দিন।",
-
       added: "✅ %1 জনকে যোগ করা হয়েছে:\n%2",
       existed: "ℹ️ আগে থেকেই আছে (%1):\n%2",
-
       removed: "🗑 %1 জনকে সরানো হয়েছে:\n%2",
       missing: "ℹ️ লিস্টে পাওয়া যায়নি (%1):\n%2",
-
       list: "👥 হোয়াইটলিস্ট সদস্য (%1):\n%2",
       empty: " (এখনো কেউ নেই)"
     }
@@ -176,10 +175,8 @@ module.exports = {
     api
   }) {
     const wl = store();
-
     const sub = (args[0] || "").toLowerCase();
 
-    // ENABLE WHITELIST + GIF
     if (sub === "on") {
       wl.enable = true;
       persist();
@@ -193,7 +190,6 @@ module.exports = {
       );
     }
 
-    // DISABLE WHITELIST + GIF
     if (sub === "off") {
       wl.enable = false;
       persist();
@@ -207,18 +203,14 @@ module.exports = {
       );
     }
 
-    // TARGET USERS
     const getTargets = () => [
       ...new Set(pickTargets(event, args.slice(1)))
     ];
 
-    // ADD USERS
     const addUsers = async () => {
       const targets = getTargets();
 
-      if (!targets.length) {
-        return getLang("noTarget");
-      }
+      if (!targets.length) return getLang("noTarget");
 
       const fresh = targets.filter(
         id => !wl.whiteListIds.includes(id)
@@ -229,7 +221,6 @@ module.exports = {
       );
 
       wl.whiteListIds.push(...fresh);
-
       persist();
 
       const parts = [];
@@ -257,13 +248,10 @@ module.exports = {
       return parts.join("\n\n");
     };
 
-    // REMOVE USERS
     const removeUsers = async () => {
       const targets = getTargets();
 
-      if (!targets.length) {
-        return getLang("noTarget");
-      }
+      if (!targets.length) return getLang("noTarget");
 
       const found = targets.filter(
         id => wl.whiteListIds.includes(id)
@@ -302,7 +290,6 @@ module.exports = {
       return parts.join("\n\n");
     };
 
-    // LIST USERS
     const listUsers = async () => {
       const body = wl.whiteListIds.length
         ? await labelUsers(usersData, wl.whiteListIds)
@@ -315,7 +302,6 @@ module.exports = {
       );
     };
 
-    // COMMAND ALIASES
     const aliasMap = {
       "-a": "add",
       "+": "add",
@@ -337,7 +323,6 @@ module.exports = {
       return message.reply(result);
     }
 
-    // DEFAULT STATUS
     return message.reply(
       getLang(
         "status",
