@@ -3,23 +3,23 @@
 module.exports = {
   config: {
     name: "pending",
-    version: "1.1.0",
+    version: "1.3.0",
     author: "Sumon",
     aliases: [],
     role: 2,
-    shortDescription: "Manage bot's waiting groups",
-    longDescription: "Approve or cancel pending groups",
-    category: "owner",
+    shortDescription: "ᴍᴀɴᴀɢᴇ ᴘᴇɴᴅɪɴɢ ɢʀᴏᴜᴘs",
+    longDescription: "ᴀᴘᴘʀᴏᴠᴇ ᴏʀ ᴄᴀɴᴄᴇʟ ᴘᴇɴᴅɪɴɢ ɢʀᴏᴜᴘs",
+    category: "ᴏᴡɴᴇʀ",
     countDown: 10
   },
 
   languages: {
     en: {
-      invaildNumber: "❌ %1 is not a valid number.",
-      cancelSuccess: "✅ Cancelled %1 thread(s).",
-      approveSuccess: "✅ Approved %1 thread(s).",
-      cantGetPendingList: "⚠️ Can't get pending list.",
-      returnListClean: "📭 No pending group found."
+      invaildNumber: "❌ %1 ɪs ɴᴏᴛ ᴀ ᴠᴀʟɪᴅ ɴᴜᴍʙᴇʀ.",
+      cancelSuccess: "✅ ᴄᴀɴᴄᴇʟʟᴇᴅ %1 ᴛʜʀᴇᴀᴅ(s).",
+      approveSuccess: "✅ ᴀᴘᴘʀᴏᴠᴇᴅ %1 ᴛʜʀᴇᴀᴅ(s).",
+      cantGetPendingList: "⚠️ ᴄᴀɴ'ᴛ ɢᴇᴛ ᴘᴇɴᴅɪɴɢ ʟɪsᴛ.",
+      returnListClean: "📭 ɴᴏ ᴘᴇɴᴅɪɴɢ ɢʀᴏᴜᴘ ғᴏᴜɴᴅ."
     },
 
     bn: {
@@ -78,26 +78,26 @@ module.exports = {
     let msg = "";
 
     pendingList.forEach((g, i) => {
-      msg += `${i + 1}️⃣ ${g.name || "Unknown Group"}\n`;
+      msg += `${i + 1}️⃣ ${g.name || "ᴜɴᴋɴᴏᴡɴ ɢʀᴏᴜᴘ"}\n`;
       msg += `🆔 ${g.threadID}\n\n`;
     });
 
     const finalMsg =
 `╭━━━━━━━━━━━━━━━━━━╮
-       📋 PENDING GROUPS
+       📋 ᴘᴇɴᴅɪɴɢ ɢʀᴏᴜᴘs
 ╰━━━━━━━━━━━━━━━━━━╯
 
-📌 Total Pending: ${pendingList.length}
+📌 ᴛᴏᴛᴀʟ ᴘᴇɴᴅɪɴɢ: ${pendingList.length}
 
 ${msg}
 ━━━━━━━━━━━━━━━━━━
-✅ APPROVE
+✅ ᴀᴘᴘʀᴏᴠᴇ
 ${prefix}pending 1 2
 
-❌ CANCEL
+❌ ᴄᴀɴᴄᴇʟ
 ${prefix}pending c 1 2
 ━━━━━━━━━━━━━━━━━━
-💙 Powered by Sumon`;
+💙 ᴘᴏᴡᴇʀᴇᴅ ʙʏ sᴜᴍᴏɴ`;
 
     return api.sendMessage(
       finalMsg,
@@ -129,7 +129,7 @@ ${prefix}pending c 1 2
 
     let count = 0;
 
-    // CANCEL PENDING GROUPS
+    // CANCEL GROUPS
     if (input[0] === "c" || input[0] === "cancel") {
       for (let i = 1; i < input.length; i++) {
         const idx = parseInt(input[i], 10);
@@ -158,7 +158,7 @@ ${prefix}pending c 1 2
       );
     }
 
-    // APPROVE PENDING GROUPS
+    // APPROVE GROUPS
     for (const v of input) {
       const idx = parseInt(v, 10);
 
@@ -172,7 +172,7 @@ ${prefix}pending c 1 2
       const tID = pending[idx - 1].threadID;
 
       try {
-        let groupName = pending[idx - 1].name || "Unknown Group";
+        let groupName = pending[idx - 1].name || "ᴜɴᴋɴᴏᴡɴ ɢʀᴏᴜᴘ";
 
         try {
           const info = await api.getThreadInfo(tID);
@@ -181,38 +181,41 @@ ${prefix}pending c 1 2
           console.log("Group info unavailable:", err.message);
         }
 
-        // SEND APPROVED MESSAGE
+        // ANGRY AVATAR EFFECT
         const approvedMessage =
 `╭━━━━━━━━━━━━━━━━━━━━╮
-    🎉 GROUP APPROVED 🎉
+    🎉 ɢʀᴏᴜᴘ ᴀᴘᴘʀᴏᴠᴇᴅ 🎉
 ╰━━━━━━━━━━━━━━━━━━━━╯
 
-👋 Hello Everyone!
+👋 ʜᴇʟʟᴏ ᴇᴠᴇʀʏᴏɴᴇ!
 
-💙 Thank you for adding me
-   to your amazing group!
+💙 ᴛʜᴀɴᴋ ʏᴏᴜ ғᴏʀ ᴀᴅᴅɪɴɢ ᴍᴇ
+   ᴛᴏ ʏᴏᴜʀ ᴀᴍᴀᴢɪɴɢ ɢʀᴏᴜᴘ!
 
-📌 GROUP INFORMATION
+📌 ɢʀᴏᴜᴘ ɪɴғᴏʀᴍᴀᴛɪᴏɴ
 ━━━━━━━━━━━━━━━━━━━━
-🏷️ Group Name: ${groupName}
-🆔 Group ID: ${tID}
+🏷️ ɢʀᴏᴜᴘ ɴᴀᴍᴇ: ${groupName}
+🆔 ɢʀᴏᴜᴘ ɪᴅ: ${tID}
 
-🤖 BOT INFORMATION
+🤖 ʙᴏᴛ ɪɴғᴏʀᴍᴀᴛɪᴏɴ
 ━━━━━━━━━━━━━━━━━━━━
-⚡ Status: Successfully Activated
-🔰 Prefix: ${prefix}
-📜 Help Command: ${prefix}help
+⚡ sᴛᴀᴛᴜs: sᴜᴄᴄᴇssғᴜʟʟʏ ᴀᴄᴛɪᴠᴀᴛᴇᴅ
+🔰 ᴘʀᴇғɪx: ${prefix}
+📜 ʜᴇʟᴘ ᴄᴏᴍᴍᴀɴᴅ: ${prefix}help
 
-💡 Type ${prefix}help to see all
-   available commands.
+💡 ᴛʏᴘᴇ ${prefix}help ᴛᴏ sᴇᴇ ᴀʟʟ
+   ᴀᴠᴀɪʟᴀʙʟᴇ ᴄᴏᴍᴍᴀɴᴅs.
 
 ━━━━━━━━━━━━━━━━━━━━
-       💙 Powered by Sumon
+       🧿 ᴘᴏᴡᴇʀᴇᴅ ʙʏ sᴜᴍᴏɴ
 ━━━━━━━━━━━━━━━━━━━━
 
-✨ Enjoy using the bot!`;
+✨ ᴇɴᴊᴏʏ ᴜsɪɴɢ ᴛʜᴇ ʙᴏᴛ!`;
 
-        await api.sendMessage(approvedMessage, tID);
+        await api.sendMessage({
+          body: approvedMessage,
+          effect: "avatar_angry"
+        }, tID);
 
         // CHANGE BOT NICKNAME
         const nickNameBot = global.GoatBot?.config?.nickNameBot;
