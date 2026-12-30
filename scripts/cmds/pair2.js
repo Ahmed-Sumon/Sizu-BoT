@@ -1,467 +1,529 @@
 const axios = require("axios");
-const Canvas = require("canvas");
+const { createCanvas, loadImage } = require("canvas");
 const fs = require("fs-extra");
 const path = require("path");
 
 const CACHE = path.join(__dirname, "cache");
 fs.ensureDirSync(CACHE);
 
-function getGender(value) {
-  if (value === 1) return "MALE";
-  if (value === 2) return "FEMALE";
+const WIDTH = 1200;
+const HEIGHT = 700;
+const BATCH_SIZE = 20;
+const API_TIMEOUT = 8000;
+const IMAGE_TIMEOUT = 10000;
 
-  const v = String(value || "").toLowerCase();
+const sleep = ms =>
+  new Promise(resolve => setTimeout(resolve, ms));
 
-  if (["male", "boy", "m"].includes(v)) return "MALE";
-  if (["female", "girl", "f"].includes(v)) return "FEMALE";
+function random(min, max) {
+  return Math.floor(Math.random() * (max - min + 1)) + min;
+}
+
+function shuffle(array) {
+  const result = [...array];
+
+  for (let i = result.length - 1; i > 0; i--) {
+    const j = random(0, i);
+    [result[i], result[j]] = [result[j], result[i]];
+  }
+
+  return result;
+}
+
+function timeout(promise, ms) {
+  return Promise.race([
+    promise,
+    sleep(ms).then(() => null)
+  ]).catch(() => null);
+}
+
+function normGender(value) {
+  if (value === 1 || value === "1") return "MALE";
+  if (value === 2 || value === "2") return "FEMALE";
+
+  const gender = String(value || "").trim().toLowerCase();
+
+  if (["male", "boy", "m", "man"].includes(gender)) {
+    return "MALE";
+  }
+
+  if (["female", "girl", "f", "woman"].includes(gender)) {
+    return "FEMALE";
+  }
 
   return null;
 }
 
+function oppositeGender(gender) {
+  return gender === "MALE" ? "FEMALE" :
+    gender === "FEMALE" ? "MALE" : null;
+}
+
+function getUserInfo(api, id) {
+  return timeout(
+    new Promise(resolve => {
+      try {
+        api.getUserInfo(id, (err, info) => {
+          if (err || !info) return resolve(null);
+          resolve(info[id] || info);
+        });
+      } catch {
+        resolve(null);
+      }
+    }),
+    API_TIMEOUT
+  );
+}
+
 async function getUser(api, usersData, id) {
-  let saved = {};
-  let info = {};
+  let saved = null;
 
   try {
-    saved = await usersData.get(String(id)) || {};
-  } catch (_) {}
+    saved = await usersData.get(id);
+  } catch {}
 
-  try {
-    if (api.getUserInfo) {
-      const result = await api.getUserInfo(String(id));
-      info = result?.[id] || {};
-    }
-  } catch (_) {}
+  const info = await getUserInfo(api, id);
 
   return {
-    id: String(id),
-    name: saved.name || info.name || "User",
-    gender: getGender(saved.gender) || getGender(info.gender),
-    avatar: saved.profileUrl || info.profileUrl || null
+    id,
+    name:
+      info?.name ||
+      saved?.name ||
+      saved?.firstName ||
+      "Unknown",
+    gender: normGender(
+      info?.gender ?? saved?.gender
+    ),
+    avatar:
+      info?.thumbSrc ||
+      info?.profileUrl ||
+      info?.photoUrl ||
+      info?.picture?.data?.url ||
+      info?.url ||
+      saved?.avatar ||
+      saved?.profileUrl ||
+      null
   };
 }
 
-async function getImage(url) {
-  if (!url) return null;
+async function getAvatar(usersData, user) {
+  if (!user?.avatar) return null;
 
   try {
-    const res = await axios.get(url, {
+    const response = await axios.get(user.avatar, {
       responseType: "arraybuffer",
-      timeout: 15000,
-      headers: { "User-Agent": "Mozilla/5.0" }
+      timeout: IMAGE_TIMEOUT,
+      maxRedirects: 5,
+      headers: {
+        "User-Agent": "Mozilla/5.0"
+      }
     });
 
-    return await Canvas.loadImage(Buffer.from(res.data));
-  } catch (_) {
+    return await loadImage(Buffer.from(response.data));
+  } catch {
     return null;
   }
 }
 
-async function getAvatar(user, usersData) {
-  try {
-    if (typeof usersData.getAvatarUrl === "function") {
-      const url = await usersData.getAvatarUrl(user.id);
-      const img = await getImage(url);
-      if (img) return img;
+// সব গ্রুপ মেম্বার পরীক্ষা
+async function findPartner(api, usersData, threadInfo, senderID) {
+  const allMembers = [
+    ...new Set(
+      (threadInfo.participantIDs || [])
+        .filter(id => String(id) !== String(senderID))
+    )
+  ];
+
+  if (!allMembers.length) {
+    throw new Error("NO_MATCH_FOUND");
+  }
+
+  const sender = await getUser(api, usersData, senderID);
+
+  if (!sender.gender) {
+    throw new Error("YOUR_GENDER_NOT_FOUND");
+  }
+
+  const targetGender = oppositeGender(sender.gender);
+  const candidates = [];
+
+  const total = allMembers.length;
+  let checked = 0;
+
+  // ২০ জন করে ব্যাচ, কিন্তু সব মেম্বার পরীক্ষা হবে
+  for (let i = 0; i < total; i += BATCH_SIZE) {
+    const batch = allMembers.slice(i, i + BATCH_SIZE);
+
+    const results = await Promise.all(
+      batch.map(id =>
+        getUser(api, usersData, id).catch(() => null)
+      )
+    );
+
+    for (const user of results) {
+      checked++;
+
+      if (user && user.gender === targetGender) {
+        candidates.push(user);
+      }
     }
-  } catch (_) {}
+  }
 
-  const img = await getImage(user.avatar);
-  if (img) return img;
+  if (!candidates.length) {
+    throw new Error("NO_MATCH_FOUND");
+  }
 
-  return getImage(
-    `https://graph.facebook.com/${user.id}/picture?width=720&height=720`
-  );
+  const partner =
+    candidates[random(0, candidates.length - 1)];
+
+  return {
+    sender,
+    partner,
+    totalMembers: total,
+    checkedMembers: checked,
+    availableMatches: candidates.length
+  };
 }
 
-// Draw clean heart
-function drawHeart(ctx, x, y, size, color) {
+function drawHeart(ctx, x, y, size, color, alpha = 1) {
   ctx.save();
-  ctx.translate(x, y);
-  ctx.scale(size / 100, size / 100);
-
-  ctx.beginPath();
-  ctx.moveTo(0, 30);
-  ctx.bezierCurveTo(-100, -35, -55, -100, 0, -55);
-  ctx.bezierCurveTo(55, -100, 100, -35, 0, 30);
-
+  ctx.globalAlpha = alpha;
   ctx.fillStyle = color;
-  ctx.shadowColor = color;
-  ctx.shadowBlur = 25;
-  ctx.fill();
+  ctx.beginPath();
 
+  ctx.moveTo(x, y + size / 2);
+  ctx.bezierCurveTo(
+    x - size, y - size / 2,
+    x - size, y - size,
+    x, y - size / 3
+  );
+  ctx.bezierCurveTo(
+    x + size, y - size,
+    x + size, y - size / 2,
+    x, y + size / 2
+  );
+
+  ctx.fill();
   ctx.restore();
 }
 
-function drawBackground(ctx, w, h) {
-  const bg = ctx.createLinearGradient(0, 0, w, h);
+function drawStar(ctx, x, y, radius) {
+  ctx.save();
+  ctx.fillStyle = "#ffffff";
+  ctx.beginPath();
 
-  bg.addColorStop(0, "#10001f");
-  bg.addColorStop(0.35, "#610044");
-  bg.addColorStop(0.7, "#b00072");
-  bg.addColorStop(1, "#160022");
+  for (let i = 0; i < 10; i++) {
+    const angle = Math.PI * i / 5 - Math.PI / 2;
+    const r = i % 2 === 0 ? radius : radius * 0.4;
+    const px = x + Math.cos(angle) * r;
+    const py = y + Math.sin(angle) * r;
 
-  ctx.fillStyle = bg;
-  ctx.fillRect(0, 0, w, h);
-
-  // Soft pink glow
-  const glow = ctx.createRadialGradient(
-    640, 500, 30,
-    640, 500, 600
-  );
-
-  glow.addColorStop(0, "rgba(255,80,180,0.28)");
-  glow.addColorStop(1, "rgba(255,80,180,0)");
-
-  ctx.fillStyle = glow;
-  ctx.fillRect(0, 0, w, h);
-
-  // Small stars without emojis
-  for (let i = 0; i < 90; i++) {
-    const x = Math.random() * w;
-    const y = Math.random() * h;
-
-    ctx.beginPath();
-    ctx.arc(x, y, Math.random() * 2 + 1, 0, Math.PI * 2);
-    ctx.fillStyle = "rgba(255,220,245,0.65)";
-    ctx.fill();
+    if (i === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
   }
 
-  // Bottom waves
-  ctx.fillStyle = "rgba(20,0,35,0.65)";
-  ctx.beginPath();
-  ctx.moveTo(0, 950);
-  ctx.quadraticCurveTo(300, 850, 640, 970);
-  ctx.quadraticCurveTo(950, 1050, 1280, 920);
-  ctx.lineTo(1280, 1280);
-  ctx.lineTo(0, 1280);
+  ctx.closePath();
   ctx.fill();
-
-  // Border
-  ctx.strokeStyle = "#ff55b9";
-  ctx.lineWidth = 10;
-  ctx.strokeRect(12, 12, w - 24, h - 24);
+  ctx.restore();
 }
 
-function drawAvatar(ctx, img, x, y, size, color) {
+function drawAvatar(ctx, image, x, y, size) {
   ctx.save();
 
-  const centerX = x + size / 2;
-  const centerY = y + size / 2;
-
-  // Outer glow
+  ctx.shadowColor = "rgba(255, 40, 130, 0.4)";
+  ctx.shadowBlur = 25;
+  ctx.fillStyle = "#ffffff";
   ctx.beginPath();
-  ctx.arc(centerX, centerY, size / 2 + 10, 0, Math.PI * 2);
-  ctx.fillStyle = color;
-  ctx.shadowColor = color;
-  ctx.shadowBlur = 30;
+  ctx.arc(x, y, size / 2 + 10, 0, Math.PI * 2);
   ctx.fill();
 
   ctx.shadowBlur = 0;
-
-  // Clip circle
   ctx.beginPath();
-  ctx.arc(centerX, centerY, size / 2, 0, Math.PI * 2);
+  ctx.arc(x, y, size / 2, 0, Math.PI * 2);
   ctx.clip();
 
-  if (img) {
-    const scale = Math.max(size / img.width, size / img.height);
-    const dw = img.width * scale;
-    const dh = img.height * scale;
+  if (image) {
+    const scale = Math.max(
+      size / image.width,
+      size / image.height
+    );
+
+    const w = image.width * scale;
+    const h = image.height * scale;
 
     ctx.drawImage(
-      img,
-      x + (size - dw) / 2,
-      y + (size - dh) / 2,
-      dw,
-      dh
+      image,
+      x - w / 2,
+      y - h / 2,
+      w,
+      h
     );
   } else {
-    ctx.fillStyle = "#32102e";
-    ctx.fillRect(x, y, size, size);
+    ctx.fillStyle = "#e879aa";
+    ctx.fillRect(
+      x - size / 2,
+      y - size / 2,
+      size,
+      size
+    );
 
     ctx.fillStyle = "#ffffff";
-    ctx.font = "bold 75px sans-serif";
+    ctx.font = "bold 65px Arial";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText("?", centerX, centerY);
+    ctx.fillText("?", x, y);
   }
 
   ctx.restore();
 
-  // White border
-  ctx.beginPath();
-  ctx.arc(centerX, centerY, size / 2 + 5, 0, Math.PI * 2);
+  ctx.save();
   ctx.strokeStyle = "#ffffff";
-  ctx.lineWidth = 5;
+  ctx.lineWidth = 9;
+  ctx.beginPath();
+  ctx.arc(x, y, size / 2 + 5, 0, Math.PI * 2);
   ctx.stroke();
+  ctx.restore();
 }
 
-function drawName(ctx, name, x, y, color) {
+function drawName(ctx, name, x, y) {
+  let text = String(name || "Unknown");
+
   ctx.save();
+  ctx.font = "bold 34px Arial";
 
-  ctx.fillStyle = "rgba(20,0,30,0.92)";
-  ctx.beginPath();
-  ctx.roundRect(x, y, 390, 75, 22);
-  ctx.fill();
-
-  ctx.strokeStyle = color;
-  ctx.lineWidth = 3;
-  ctx.stroke();
-
-  let size = 35;
-
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-
-  while (size > 18) {
-    ctx.font = `bold ${size}px sans-serif`;
-
-    if (ctx.measureText(name).width < 355) break;
-
-    size -= 2;
+  while (ctx.measureText(text).width > 390 && text.length > 8) {
+    text = text.slice(0, -2) + "...";
   }
 
-  ctx.fillStyle = "#ffffff";
-  ctx.shadowColor = color;
-  ctx.shadowBlur = 12;
-
-  ctx.fillText(name, x + 195, y + 38);
-
+  ctx.fillStyle = "#9b2459";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(text, x, y);
   ctx.restore();
+}
+
+async function createPairImage(user1, user2, usersData, filePath) {
+  const canvas = createCanvas(WIDTH, HEIGHT);
+  const ctx = canvas.getContext("2d");
+
+  const gradient = ctx.createLinearGradient(
+    0, 0, WIDTH, HEIGHT
+  );
+
+  gradient.addColorStop(0, "#ffe0ed");
+  gradient.addColorStop(0.5, "#fff0f6");
+  gradient.addColorStop(1, "#ffd4e8");
+
+  ctx.fillStyle = gradient;
+  ctx.fillRect(0, 0, WIDTH, HEIGHT);
+
+  for (let i = 0; i < 25; i++) {
+    drawHeart(
+      ctx,
+      random(30, WIDTH - 30),
+      random(30, HEIGHT - 30),
+      random(10, 22),
+      "#ff75a9",
+      0.35
+    );
+  }
+
+  for (let i = 0; i < 40; i++) {
+    drawStar(
+      ctx,
+      random(20, WIDTH - 20),
+      random(20, HEIGHT - 20),
+      random(5, 11)
+    );
+  }
+
+  ctx.fillStyle = "rgba(255,255,255,0.72)";
+  ctx.beginPath();
+  ctx.roundRect(65, 55, WIDTH - 130, HEIGHT - 110, 45);
+  ctx.fill();
+
+  ctx.textAlign = "center";
+  ctx.fillStyle = "#e44d88";
+  ctx.font = "bold 65px Arial";
+  ctx.fillText("PERFECT MATCH", WIDTH / 2, 145);
+
+  ctx.fillStyle = "#bd6a91";
+  ctx.font = "25px Arial";
+  ctx.fillText(
+    "Two hearts • One beautiful story",
+    WIDTH / 2,
+    190
+  );
+
+  const [image1, image2] = await Promise.all([
+    getAvatar(usersData, user1),
+    getAvatar(usersData, user2)
+  ]);
+
+  drawAvatar(ctx, image1, 350, 365, 245);
+  drawAvatar(ctx, image2, 850, 365, 245);
+
+  drawHeart(ctx, WIDTH / 2, 365, 55, "#ff4385");
+
+  drawName(ctx, user1.name, 350, 535);
+  drawName(ctx, user2.name, 850, 535);
+
+  ctx.fillStyle = "#e44d88";
+  ctx.font = "bold 27px Arial";
+  ctx.fillText(
+    "MADE FOR EACH OTHER",
+    WIDTH / 2,
+    615
+  );
+
+  await fs.writeFile(filePath, canvas.toBuffer("image/png"));
+
+  return filePath;
 }
 
 module.exports = {
   config: {
     name: "pair2",
-    version: "8.0.0",
+    aliases: ["couple2", "love2"],
+    version: "11.0.0",
     author: "Sumon",
-    countDown: 5,
+    countDown: 10,
     role: 0,
-    shortDescription: "Romantic random pair",
-    category: "LOVE"
+    shortDescription: "Find your perfect partner",
+    longDescription: "Find a random partner from all group members.",
+    category: "fun",
+    guide: "{pn} [mention/reply]"
   },
 
   onStart: async function ({
     api,
     event,
-    usersData,
-    message
+    message,
+    usersData
   }) {
-    const { senderID, threadID, messageReply } = event;
-
-    const output = path.join(
-      CACHE,
-      `pair2_${Date.now()}.png`
-    );
-
-    let loading;
-
-    const send = text => {
-      if (message?.reply) return message.reply(text);
-      return api.sendMessage(text, threadID, event.messageID);
-    };
+    let filePath = null;
+    let loadingID = null;
 
     try {
-      loading = await api.sendMessage(
-        "Finding Your Perfect Partner...",
-        threadID
+      const loading = await message.reply(
+        "💗 ғɪɴᴅɪɴɢ ʏᴏᴜʀ ᴘᴇʀғᴇᴄᴛ ᴘᴀɪʀ...\n" +
+        "🔍 ᴄʜᴇᴄᴋɪɴɢ ɢʀᴏᴜᴘ ᴍᴇᴍʙᴇʀs...\n" +
+        "✨ ᴘʟᴇᴀsᴇ ᴡᴀɪᴛ!"
       );
 
-      const sender = await getUser(api, usersData, senderID);
+      loadingID = loading?.messageID;
 
-      const mentions = Object.keys(event.mentions || {});
-      const targetID = mentions[0] || messageReply?.senderID;
+      const senderID = event.senderID;
+      const threadID = event.threadID;
 
-      let partner;
+      const mentions = event.mentions || {};
+      const mentionIDs = Object.keys(mentions);
+
+      const replyID =
+        event.messageReply?.senderID || null;
+
+      const targetID =
+        mentionIDs.find(id => String(id) !== String(senderID)) ||
+        (replyID && String(replyID) !== String(senderID)
+          ? replyID
+          : null);
+
+      let user1;
+      let user2;
+      let checkedMembers = 0;
+      let totalMembers = 0;
 
       if (targetID) {
-        if (String(targetID) === String(senderID)) {
-          throw new Error("You cannot pair yourself!");
-        }
+        [user1, user2] = await Promise.all([
+          getUser(api, usersData, senderID),
+          getUser(api, usersData, targetID)
+        ]);
 
-        partner = await getUser(api, usersData, targetID);
-
-        if (
-          sender.gender &&
-          partner.gender &&
-          sender.gender === partner.gender
-        ) {
-          throw new Error("Opposite gender partner required!");
+        if (!user2) {
+          throw new Error("USER_NOT_FOUND");
         }
       } else {
-        const thread = await api.getThreadInfo(threadID);
+        const threadInfo = await timeout(
+          new Promise(resolve => {
+            api.getThreadInfo(threadID, (err, info) => {
+              if (err || !info) return resolve(null);
+              resolve(info);
+            });
+          }),
+          API_TIMEOUT
+        );
 
-        if (!sender.gender) {
-          throw new Error("Your gender information is unavailable!");
+        if (!threadInfo?.participantIDs) {
+          throw new Error("GROUP_INFO_FAILED");
         }
 
-        const opposite =
-          sender.gender === "MALE" ? "FEMALE" : "MALE";
-
-        const ids = (thread.participantIDs || []).filter(
-          id => String(id) !== String(senderID)
+        const result = await findPartner(
+          api,
+          usersData,
+          threadInfo,
+          senderID
         );
 
-        const members = await Promise.all(
-          ids.map(async id => {
-            try {
-              return await getUser(api, usersData, id);
-            } catch (_) {
-              return null;
-            }
-          })
-        );
-
-        const candidates = members.filter(
-          u => u && u.gender === opposite
-        );
-
-        if (!candidates.length) {
-          throw new Error("No opposite gender partner found!");
-        }
-
-        partner = candidates[
-          Math.floor(Math.random() * candidates.length)
-        ];
+        user1 = result.sender;
+        user2 = result.partner;
+        checkedMembers = result.checkedMembers;
+        totalMembers = result.totalMembers;
       }
 
-      const name1 = String(sender.name).slice(0, 30);
-      const name2 = String(partner.name).slice(0, 30);
+      const percentage = random(70, 100);
 
-      const [avatar1, avatar2] = await Promise.all([
-        getAvatar(sender, usersData),
-        getAvatar(partner, usersData)
-      ]);
-
-      // Canvas
-      const W = 1280;
-      const H = 1280;
-
-      const canvas = Canvas.createCanvas(W, H);
-      const ctx = canvas.getContext("2d");
-
-      drawBackground(ctx, W, H);
-
-      // Header
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-
-      ctx.fillStyle = "#ffffff";
-      ctx.shadowColor = "#ff1493";
-      ctx.shadowBlur = 25;
-      ctx.font = "bold 85px sans-serif";
-      ctx.fillText("PERFECT PAIR", 640, 130);
-
-      ctx.shadowBlur = 0;
-      ctx.font = "32px sans-serif";
-      ctx.fillStyle = "#ffd6ed";
-      ctx.fillText("TWO HEARTS • ONE STORY", 640, 200);
-
-      // Smaller profile pictures
-      drawAvatar(
-        ctx, avatar1,
-        145, 380, 290,
-        "#ff69b4"
+      filePath = path.join(
+        CACHE,
+        `pair2_${Date.now()}_${senderID}.png`
       );
 
-      drawAvatar(
-        ctx, avatar2,
-        845, 380, 290,
-        "#ff69b4"
+      await createPairImage(
+        user1,
+        user2,
+        usersData,
+        filePath
       );
 
-      // Central heart mark
-      drawHeart(ctx, 640, 535, 125, "#ff2995");
+      await message.reply({
+        body:
+          `💗 ᴘᴇʀғᴇᴄᴛ ᴘᴀɪʀ ᴅᴇᴛᴇᴄᴛᴇᴅ! 💗\n\n` +
+          `👤 ${user1.name}\n` +
+          `💕 ${user2.name}\n\n` +
+          `💘 ᴍᴀᴛᴄʜ ᴘᴇʀᴄᴇɴᴛᴀɢᴇ: ${percentage}%\n` +
+          (
+            totalMembers
+              ? `🔍 ɢʀᴏᴜᴘ ᴍᴇᴍʙᴇʀs ᴄʜᴇᴄᴋᴇᴅ: ${checkedMembers}/${totalMembers}\n`
+              : ""
+          ) +
+          `✨ ᴍᴀʏ ʏᴏᴜʀ sᴛᴏʀʏ ʙᴇ ʙᴇᴀᴜᴛɪғᴜʟ!`,
+        attachment: fs.createReadStream(filePath)
+      });
 
-      // Heart highlight
-      drawHeart(ctx, 640, 535, 55, "#ffb6dc");
+    } catch (error) {
+      const errors = {
+        YOUR_GENDER_NOT_FOUND:
+          "❌ তোমার Gender তথ্য পাওয়া যায়নি।",
+        NO_MATCH_FOUND:
+          "💔 উপযুক্ত Gender-এর কোনো মেম্বারের তথ্য পাওয়া যায়নি।",
+        USER_NOT_FOUND:
+          "❌ মেম্বারের তথ্য পাওয়া যায়নি।",
+        GROUP_INFO_FAILED:
+          "❌ গ্রুপের মেম্বার লোড করা যায়নি। আবার চেষ্টা করো।"
+      };
 
-      // Names
-      drawName(ctx, name1, 75, 745, "#ff62c1");
-      drawName(ctx, name2, 815, 745, "#ff62c1");
-
-      // Center separator
-      ctx.strokeStyle = "rgba(255,255,255,0.35)";
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.moveTo(640, 900);
-      ctx.lineTo(640, 970);
-      ctx.stroke();
-
-      // Footer
-      ctx.textAlign = "center";
-
-      ctx.fillStyle = "#ffffff";
-      ctx.font = "bold 42px sans-serif";
-      ctx.fillText("TOGETHER FOREVER", 640, 1035);
-
-      ctx.fillStyle = "#ffc1e3";
-      ctx.font = "26px sans-serif";
-      ctx.fillText("MADE WITH LOVE", 640, 1100);
-
-      // Decorative bottom heart
-      drawHeart(ctx, 640, 1170, 55, "#ff2995");
-
-      // Generate PNG
-      await fs.writeFile(
-        output,
-        canvas.toBuffer("image/png")
+      await message.reply(
+        errors[error.message] ||
+        "❌ Pair command failed. Please try again."
       );
 
-      const percentage = Math.floor(Math.random() * 31) + 70;
-
-      const result =
-        percentage >= 90 ? "Perfect Couple" :
-        percentage >= 80 ? "Amazing Match" :
-        "Cute Couple";
-
-      const body =
-`💗 PERFECT PAIR
-
-👤 ${name1}
-❤️
-👤 ${name2}
-
-━━━━━━━━━━━━━━
-Love Percentage: ${percentage}%
-Result: ${result}
-━━━━━━━━━━━━━━
-
-Made With Love`;
-
-      if (loading?.messageID) {
-        try {
-          await api.unsendMessage(loading.messageID);
-        } catch (_) {}
+    } finally {
+      if (loadingID) {
+        api.unsendMessage(loadingID, () => {});
       }
 
-      return api.sendMessage(
-        {
-          body,
-          mentions: [
-            { tag: sender.name, id: String(senderID) },
-            { tag: partner.name, id: String(partner.id) }
-          ],
-          attachment: fs.createReadStream(output)
-        },
-        threadID,
-        () => fs.remove(output).catch(() => {}),
-        event.messageID
-      );
-
-    } catch (err) {
-      console.error("PAIR2 ERROR:", err);
-
-      if (loading?.messageID) {
-        try {
-          await api.unsendMessage(loading.messageID);
-        } catch (_) {}
+      if (filePath) {
+        await fs.remove(filePath).catch(() => {});
       }
-
-      await fs.remove(output).catch(() => {});
-
-      return send(`Pair2 Error: ${err.message}`);
     }
   }
 };
