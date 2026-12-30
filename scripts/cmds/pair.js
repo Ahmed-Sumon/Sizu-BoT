@@ -8,52 +8,52 @@ const CACHE = path.join(__dirname, "cache");
 
 fs.ensureDirSync(CACHE);
 
+// Fast HTTP client
+const http = axios.create({
+  timeout: 4500,
+  headers: { "User-Agent": "Mozilla/5.0" },
+  maxRedirects: 3
+});
+
+// Gender normalization
 function normGender(value) {
-  if (value === undefined || value === null) return null;
+  if (value == null) return null;
 
   const gender = String(value).trim().toLowerCase();
 
-  if (["female", "girl", "woman", "f", "1"].includes(gender)) {
+  if (["female", "girl", "woman", "f", "1"].includes(gender))
     return "FEMALE";
-  }
 
-  if (["male", "boy", "man", "m", "2"].includes(gender)) {
+  if (["male", "boy", "man", "m", "2"].includes(gender))
     return "MALE";
-  }
 
   return null;
 }
 
+// Fast gender detection
 async function getGender(api, usersData, user) {
   const uid = String(user.id || user.userID || user.userId || "");
   if (!uid) return null;
 
-  try {
-    const data = await usersData.get(uid);
-    const gender = normGender(data?.gender || user.gender || user.sex);
-    if (gender) return gender;
-  } catch (_) {}
+  const cachedGender = normGender(user.gender || user.sex);
+  if (cachedGender) return cachedGender;
 
   try {
-    const result = await api.getUserInfo(uid);
-    const info = result?.[uid] || result || {};
-    return normGender(info.gender || info.sex);
+    const data = await usersData.get(uid);
+    const gender = normGender(data?.gender);
+    if (gender) return gender;
   } catch (_) {}
 
   return null;
 }
 
+// Download image
 async function fetchImageFromUrl(url) {
   if (!url) return null;
 
   try {
-    const res = await axios.get(url, {
-      responseType: "arraybuffer",
-      timeout: 10000,
-      headers: {
-        "User-Agent": "Mozilla/5.0"
-      },
-      maxRedirects: 5
+    const res = await http.get(url, {
+      responseType: "arraybuffer"
     });
 
     if (!res.data || res.data.length < 100) return null;
@@ -64,6 +64,7 @@ async function fetchImageFromUrl(url) {
   }
 }
 
+// Avatar loader
 async function loadAvatar(uid, usersData) {
   try {
     if (typeof usersData.getAvatarUrl === "function") {
@@ -85,12 +86,12 @@ async function loadAvatar(uid, usersData) {
   );
 }
 
-async function loadBackground(styleUrl) {
+// Background loader
+async function loadBackground() {
   try {
-    const res = await axios.get(styleUrl, {
-      timeout: 8000,
-      headers: { "User-Agent": "Mozilla/5.0" }
-    });
+    const res = await http.get(
+      `${API}/api/pair/background?style=1`
+    );
 
     if (res.data?.image) {
       return await fetchImageFromUrl(res.data.image);
@@ -100,6 +101,7 @@ async function loadBackground(styleUrl) {
   return null;
 }
 
+// Circular avatar
 function drawCircularAvatar(ctx, img, x, y, size) {
   ctx.save();
 
@@ -133,6 +135,7 @@ function drawCircularAvatar(ctx, img, x, y, size) {
   } else {
     ctx.fillStyle = "#2a3248";
     ctx.fillRect(x, y, size, size);
+
     ctx.fillStyle = "#ffffff";
     ctx.font = `bold ${Math.floor(size * 0.4)}px sans-serif`;
     ctx.textAlign = "center";
@@ -146,7 +149,7 @@ function drawCircularAvatar(ctx, img, x, y, size) {
 module.exports = {
   config: {
     name: "pair",
-    version: "2.1",
+    version: "3.0.0",
     author: "Sumon",
     countDown: 5,
     role: 0,
@@ -157,115 +160,95 @@ module.exports = {
     }
   },
 
-  onStart: async function ({
-    api,
-    event,
-    message,
-    usersData
-  }) {
-    const pathOutput = path.join(
+  onStart: async function ({ api, event, message, usersData }) {
+    const output = path.join(
       CACHE,
-      `pair_${Date.now()}.png`
+      `pair_${Date.now()}_${Math.random().toString(36).slice(2)}.png`
     );
 
-    const sendMsg = (txt) => {
+    const sendMsg = txt => {
       if (message?.reply) return message.reply(txt);
       return api.sendMessage(txt, event.threadID, event.messageID);
     };
 
     try {
       const senderID = String(event.senderID);
+
+      // Get sender data
       const senderData = await usersData.get(senderID);
       const senderName = senderData?.name || "User";
-
-      const threadData = await api.getThreadInfo(event.threadID);
-      let users = threadData?.userInfo || [];
 
       let matchId = null;
       let matchName = "Partner";
       let myGender = null;
 
-      // Mention অথবা reply target
       const mentionIDs = Object.keys(event.mentions || {});
 
+      // Mention / Reply matching
       if (mentionIDs.length) {
         matchId = String(mentionIDs[0]);
       } else if (event.messageReply?.senderID) {
         matchId = String(event.messageReply.senderID);
       }
 
-      if (matchId) {
+      let users = [];
+
+      // Random matching only needs group information
+      if (!matchId) {
+        const threadData = await api.getThreadInfo(event.threadID);
+        users = threadData?.userInfo || [];
+
+        myGender = normGender(senderData?.gender);
+
+        if (!myGender) {
+          return sendMsg(
+            "❌ | Gender information not found. Mention or reply to someone."
+          );
+        }
+
+        // Only use gender information already available in group data
+        const candidates = users.filter(user => {
+          const uid = String(
+            user.id || user.userID || user.userId || ""
+          );
+
+          const gender = normGender(user.gender || user.sex);
+
+          return uid && uid !== senderID &&
+            gender && gender !== myGender;
+        });
+
+        if (!candidates.length) {
+          return sendMsg(
+            "❌ | No suitable match found. Try mentioning someone."
+          );
+        }
+
+        const selected =
+          candidates[Math.floor(Math.random() * candidates.length)];
+
+        matchId = String(
+          selected.id || selected.userID || selected.userId
+        );
+
+        matchName = selected.name || "Partner";
+      } else {
         if (matchId === senderID) {
           return sendMsg("❌ | নিজের সাথে pair করা যাবে না!");
         }
 
         const targetData = await usersData.get(matchId);
-        const targetInfo = users.find(
-          u => String(u.id || u.userID) === matchId
-        );
-
-        matchName =
-          targetData?.name ||
-          targetInfo?.name ||
-          "Partner";
-      } else {
-        myGender = await getGender(
-          api,
-          usersData,
-          {
-            id: senderID,
-            gender: senderData?.gender
-          }
-        );
-
-        if (!myGender) {
-          return sendMsg(
-            "❌ | তোমার gender information পাওয়া যায়নি। কাউকে mention অথবা reply করে pair করো।"
-          );
-        }
-
-        const candidates = [];
-
-        for (const user of users) {
-          const uid = String(user.id || user.userID || user.userId || "");
-
-          if (!uid || uid === senderID) continue;
-
-          const gender = await getGender(api, usersData, user);
-
-          if (gender && gender !== myGender) {
-            candidates.push(user);
-          }
-        }
-
-        if (!candidates.length) {
-          return sendMsg(
-            "❌ | No suitable match found in the group."
-          );
-        }
-
-        const selectedMatch =
-          candidates[Math.floor(Math.random() * candidates.length)];
-
-        matchId = String(
-          selectedMatch.id ||
-          selectedMatch.userID ||
-          selectedMatch.userId
-        );
-
-        matchName = selectedMatch.name || "Partner";
+        matchName = targetData?.name || "Partner";
       }
 
-      if (!matchId) {
-        return sendMsg("❌ | Could not determine partner ID.");
-      }
-
+      // Load all images simultaneously
       const [bgImg, senderImg, partnerImg] = await Promise.all([
-        loadBackground(`${API}/api/pair/background?style=1`),
+        loadBackground(),
         loadAvatar(senderID, usersData),
         loadAvatar(matchId, usersData)
       ]);
 
+      // Original background dimensions
       const width = bgImg ? bgImg.width : 720;
       const height = bgImg ? bgImg.height : 720;
 
@@ -275,13 +258,18 @@ module.exports = {
       if (bgImg) {
         ctx.drawImage(bgImg, 0, 0, width, height);
       } else {
-        const grad = ctx.createLinearGradient(0, 0, width, height);
+        const grad = ctx.createLinearGradient(
+          0, 0, width, height
+        );
+
         grad.addColorStop(0, "#1a1b2e");
         grad.addColorStop(1, "#2d1b4e");
+
         ctx.fillStyle = grad;
         ctx.fillRect(0, 0, width, height);
       }
 
+      // Original avatar positions
       const headSize = 140;
       const girlX = 190;
       const girlY = 240;
@@ -296,7 +284,8 @@ module.exports = {
         drawCircularAvatar(ctx, senderImg, boyX, boyY, headSize);
       }
 
-      fs.writeFileSync(pathOutput, canvas.toBuffer("image/png"));
+      // Save image
+      fs.writeFileSync(output, canvas.toBuffer("image/png"));
 
       const percentage = Math.floor(Math.random() * 31) + 70;
 
@@ -311,33 +300,30 @@ module.exports = {
           { tag: senderName, id: senderID },
           { tag: matchName, id: matchId }
         ],
-        attachment: fs.createReadStream(pathOutput)
+        attachment: fs.createReadStream(output)
       };
 
       if (message?.reply) {
         await message.reply(replyObj);
-
-        setTimeout(() => {
-          fs.remove(pathOutput).catch(() => {});
-        }, 15000);
-
-        return;
+      } else {
+        await api.sendMessage(
+          replyObj,
+          event.threadID,
+          event.messageID
+        );
       }
 
-      return api.sendMessage(
-        replyObj,
-        event.threadID,
-        () => fs.remove(pathOutput).catch(() => {}),
-        event.messageID
-      );
+      // Cleanup
+      setTimeout(() => {
+        fs.remove(output).catch(() => {});
+      }, 15000);
 
     } catch (err) {
       console.error("[PAIR ERROR]", err);
-
-      fs.remove(pathOutput).catch(() => {});
+      fs.remove(output).catch(() => {});
 
       return sendMsg(
-        `❌ | An error occurred: ${err.message}`
+        `❌ | Pair Error: ${err.message}`
       );
     }
   }
