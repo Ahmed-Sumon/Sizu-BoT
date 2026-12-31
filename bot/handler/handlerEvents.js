@@ -147,33 +147,6 @@ module.exports = function (
 
 		const { body, messageID, threadID, isGroup } = event;
 
-		// =====================================================
-		// GROUP MESSAGE EFFECT
-		// Applies the Angry Avatar effect to bot replies in groups.
-		// =====================================================
-		if (isGroup === true && message && typeof message.reply === "function") {
-			const originalReply = message.reply.bind(message);
-
-			message.reply = function (content, ...args) {
-				if (typeof content === "string") {
-					return originalReply({
-						body: content,
-						effect: "avatar_angry"
-					}, ...args);
-				}
-
-				if (content && typeof content === "object" && !Buffer.isBuffer(content)) {
-					return originalReply({
-						...content,
-						effect: "avatar_angry"
-					}, ...args);
-				}
-
-				return originalReply(content, ...args);
-			};
-		}
-		// =====================================================
-
 		if (!threadID)
 			return;
 
@@ -227,6 +200,46 @@ module.exports = function (
 
 		if (typeof threadData.settings.hideNotiMessage == "object")
 			hideNotiMessage = threadData.settings.hideNotiMessage;
+
+		const langCode = threadData.data.lang || config.language || "en";
+
+		// =====================================================
+		// GROUP MESSAGE EFFECT
+		// Applies the Angry Avatar effect ONLY for English (en)
+		// text-only replies in groups (skips attachments).
+		// =====================================================
+		if (
+			isGroup === true &&
+			langCode === "en" &&
+			message &&
+			typeof message.reply === "function"
+		) {
+			const originalReply = message.reply.bind(message);
+
+			message.reply = function (content, ...args) {
+				if (typeof content === "string") {
+					return originalReply({
+						body: content,
+						effect: "avatar_angry"
+					}, ...args);
+				}
+
+				if (
+					content &&
+					typeof content === "object" &&
+					!Buffer.isBuffer(content) &&
+					!content.attachment
+				) {
+					return originalReply({
+						...content,
+						effect: "avatar_angry"
+					}, ...args);
+				}
+
+				return originalReply(content, ...args);
+			};
+		}
+		// =====================================================
 
 		// Automatic read receipt.
 		if (
@@ -304,8 +317,6 @@ module.exports = function (
 				).trim();
 			}
 		};
-
-		const langCode = threadData.data.lang || config.language || "en";
 
 		function createMessageSyntaxError(commandName) {
 			message.SyntaxError = async function () {
