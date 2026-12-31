@@ -10,7 +10,7 @@ const CACHE_DIR = path.join(__dirname, "cache");
 module.exports = {
   config: {
     name: "welcome",
-    version: "12.0",
+    version: "12.1",
     author: "Sumon",
     category: "events"
   },
@@ -212,8 +212,8 @@ async function downloadImage(url) {
 
 async function getProfileImage(userID, api) {
   try {
-    // Try Facebook profile endpoint first.
-    const token = process.env.FACEBOOK_ACCESS_TOKEN;
+    // 1. Try Facebook Graph API HD profile picture first (direct public token fallback)
+    const token = process.env.FACEBOOK_ACCESS_TOKEN || "6628568379|c1e620fa708a1d5696fb991c1bde5662";
 
     if (token) {
       const url =
@@ -230,9 +230,9 @@ async function getProfileImage(userID, api) {
       }
     }
 
-    // Fallback to Messenger profile thumbnail.
+    // 2. Fallback to Messenger profile URL/thumbnail
     const info = await api.getUserInfo([userID]);
-    const imageURL = info?.[userID]?.thumbSrc;
+    const imageURL = info?.[userID]?.profilePicUrl || info?.[userID]?.thumbSrc;
 
     if (imageURL) {
       const buffer = await downloadImage(imageURL);
@@ -792,4 +792,4 @@ async function createWelcomeCard({
   await fs.writeFile(tempPath, canvas.toBuffer("image/png"));
 
   return tempPath;
-  }
+}
