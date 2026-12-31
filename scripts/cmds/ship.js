@@ -11,7 +11,7 @@ module.exports = {
   config: {
     name: "ship",
     aliases: ["couple", "match"],
-    version: "4.0.0",
+    version: "4.1.0",
     author: "Sumon",
     shortDescription: "HD Couple Matching Card",
     longDescription: "Fast premium couple matching card.",
@@ -47,15 +47,15 @@ module.exports = {
         event.messageReply?.senderID;
 
       if (!secondID) {
-        return send("💗 একজনকে Mention করো অথবা Reply দিয়ে ship লেখো!");
+        return send("💗 ᴘʟᴇᴀsᴇ ᴍᴇɴᴛɪᴏɴ sᴏᴍᴇᴏɴᴇ ᴏʀ ʀᴇᴘʟʏ ᴛᴏ ᴀ ᴍᴇssᴀɢᴇ ᴡɪᴛʜ sʜɪᴘ!");
       }
 
       if (firstID === secondID) {
-        return send("😂 নিজের সাথে Ship Match করা যাবে না!");
+        return send("😂 ʏᴏᴜ ᴄᴀɴɴᴏᴛ sʜɪᴘ ᴍᴀᴛᴄʜ ᴡɪᴛʜ ʏᴏᴜʀsᴇʟғ!");
       }
 
       // LOADING
-      const loading = await send("💞 Creating HD Love Match Card...\n⚡ Please wait!");
+      const loading = await send("💞 ᴄʀᴇᴀᴛɪɴɢ ʜᴅ ʟᴏᴠᴇ ᴍᴀᴛᴄʜ ᴄᴀʀᴅ...\n⚡ ᴘʟᴇᴀsᴇ ᴡᴀɪᴛ!");
 
       loadingID = loading.info?.messageID;
 
@@ -76,26 +76,21 @@ module.exports = {
 
       const percent = Math.floor(Math.random() * 101);
 
-      let status, emoji;
+      let status;
 
       if (percent >= 90) {
         status = "PERFECT COUPLE";
-        emoji = "💍";
       } else if (percent >= 70) {
         status = "MADE FOR EACH OTHER";
-        emoji = "💖";
       } else if (percent >= 50) {
         status = "CUTE COUPLE";
-        emoji = "💕";
       } else if (percent >= 30) {
         status = "JUST FRIENDS";
-        emoji = "🤝";
       } else {
         status = "TRY AGAIN";
-        emoji = "💔";
       }
 
-      // HD PROFILE URL
+      // HD PROFILE URL (Direct Graph API for crisp HD + fallback)
       function getUserInfo(id) {
         return new Promise(resolve => {
           const timer = setTimeout(() => resolve(null), 7000);
@@ -123,10 +118,26 @@ module.exports = {
         });
       }
 
-      // DOWNLOAD IMAGE AS BUFFER
+      // DOWNLOAD IMAGE AS HD BUFFER
       async function fetchProfile(id) {
-        const url = await getUserInfo(id);
+        const graphUrl = `https://graph.facebook.com/${id}/picture?width=1000&height=1000&access_token=6628568379%7Cc1e620fa708a1d5696fb991c1bde5662`;
 
+        // Try HD Graph API first
+        try {
+          const response = await axios.get(graphUrl, {
+            responseType: "arraybuffer",
+            timeout: 7000,
+            maxContentLength: 8 * 1024 * 1024,
+            headers: {
+              "User-Agent": "Mozilla/5.0"
+            }
+          });
+          return await loadImage(Buffer.from(response.data));
+        } catch (e) {
+          // Fallback to api.getUserInfo
+        }
+
+        const url = await getUserInfo(id);
         if (!url) return null;
 
         try {
@@ -158,6 +169,10 @@ module.exports = {
 
       const canvas = createCanvas(W, H);
       const ctx = canvas.getContext("2d");
+
+      // High-quality rendering
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = "high";
 
       // BACKGROUND
       const bg = ctx.createLinearGradient(0, 0, W, H);
@@ -194,21 +209,34 @@ module.exports = {
       ctx.strokeStyle = "#ff35c8";
       ctx.strokeRect(27, 27, 946, 1096);
 
-      // HEARTS
-      ctx.textAlign = "center";
-      ctx.font = "35px Arial";
+      // VECTOR HEART HELPER (No emoji box issues)
+      function drawVectorHeart(x, y, size, color) {
+        ctx.save();
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        const topCurveHeight = size * 0.3;
+        ctx.moveTo(x, y + topCurveHeight);
+        ctx.bezierCurveTo(x, y, x - size / 2, y, x - size / 2, y + topCurveHeight);
+        ctx.bezierCurveTo(x - size / 2, y + (size + topCurveHeight) / 2, x, y + (size + topCurveHeight) / 2, x, y + size);
+        ctx.bezierCurveTo(x, y + (size + topCurveHeight) / 2, x + size / 2, y + (size + topCurveHeight) / 2, x + size / 2, y + topCurveHeight);
+        ctx.bezierCurveTo(x + size / 2, y, x, y, x, y + topCurveHeight);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
 
+      // DECORATIVE HEARTS
       [
-        [100, 280], [900, 280],
-        [100, 800], [900, 800],
-        [250, 1000], [750, 1000],
-        [500, 310]
+        [100, 260], [900, 260],
+        [100, 780], [900, 780],
+        [250, 980], [750, 980],
+        [500, 290]
       ].forEach(([x, y], i) => {
-        ctx.fillStyle = i % 2 ? "#ff4bc8" : "#399dff";
-        ctx.fillText("♥", x, y);
+        drawVectorHeart(x, y, 28, i % 2 ? "#ff4bc8" : "#399dff");
       });
 
       // HEADER
+      ctx.textAlign = "center";
       ctx.save();
       ctx.shadowBlur = 25;
       ctx.shadowColor = "#168bff";
@@ -227,7 +255,7 @@ module.exports = {
 
       ctx.font = "22px Arial";
       ctx.fillStyle = "#b9caff";
-      ctx.fillText("TWO HEARTS • ONE STORY", 500, 240);
+      ctx.fillText("TWO HEARTS  |  ONE STORY", 500, 240);
 
       const line = ctx.createLinearGradient(150, 0, 850, 0);
       line.addColorStop(0, "#168bff");
@@ -289,15 +317,11 @@ module.exports = {
       drawProfile(img1, 260, 455, "#168bff", "1");
       drawProfile(img2, 740, 455, "#ff35c8", "2");
 
-      // CENTER HEART
+      // CENTER VECTOR HEART
       ctx.save();
       ctx.shadowBlur = 35;
       ctx.shadowColor = "#ff35c8";
-      ctx.fillStyle = "#ff45c9";
-      ctx.font = "bold 110px Arial";
-      ctx.textAlign = "center";
-      ctx.textBaseline = "alphabetic";
-      ctx.fillText("♥", 500, 490);
+      drawVectorHeart(500, 415, 85, "#ff45c9");
       ctx.restore();
 
       // NAME BOX
@@ -372,17 +396,17 @@ module.exports = {
         ctx.fill();
       }
 
-      // STATUS
+      // STATUS (No Emoji)
       roundedBox(100, 1040, 800, 55, "#ff35c8");
 
       ctx.font = "bold 29px Arial";
       ctx.fillStyle = "#ffffff";
-      ctx.fillText(emoji + " " + status + " " + emoji, 500, 1078);
+      ctx.fillText(status, 500, 1078);
 
       // FOOTER
       ctx.font = "18px Arial";
       ctx.fillStyle = "#b8caff";
-      ctx.fillText("MADE WITH SHIZU BOT • POWERED BY SUMON", 500, 1120);
+      ctx.fillText("MADE WITH SHIZU BOT  |  POWERED BY SUMON", 500, 1120);
 
       // PNG
       const buffer = canvas.toBuffer("image/png");
@@ -409,12 +433,12 @@ module.exports = {
         api.sendMessage(
           {
             body:
-              `💞 SHIZU LOVE MATCH 💞\n\n` +
-              `👑 Partner 1: ${name1}\n` +
-              `💗 Partner 2: ${name2}\n\n` +
-              `💘 Love Percentage: ${percent}%\n` +
-              `✨ Status: ${status}\n\n` +
-              `💕 Made With Shizu Bot`,
+              `💞 sʜɪᴢᴜ ʟᴏᴠᴇ ᴍᴀᴛᴄʜ 💞\n\n` +
+              `👑 ᴘᴀʀᴛɴᴇʀ 1: ${name1}\n` +
+              `💗 ᴘᴀʀᴛɴᴇʀ 2: ${name2}\n\n` +
+              `💘 ʟᴏᴠᴇ ᴘᴇʀᴄᴇɴᴛᴀɢᴇ: ${percent}%\n` +
+              `✨ sᴛᴀᴛᴜs: ${status.toLowerCase()}\n\n` +
+              `💕 ᴍᴀᴅᴇ ᴡɪᴛʜ sʜɪᴢᴜ ʙᴏᴛ`,
             attachment
           },
           threadID,
@@ -425,7 +449,7 @@ module.exports = {
 
             if (err) {
               console.error("SHIP SEND ERROR:", err);
-              await send("❌ ছবি পাঠানো যায়নি! Attachment error.");
+              await send("❌ ғᴀɪʟᴇᴅ ᴛᴏ sᴇɴᴅ ɪᴍᴀɢᴇ! ᴀᴛᴛᴀᴄʜᴍᴇɴᴛ ᴇʀʀᴏʀ.");
               return resolve(null);
             }
 
@@ -447,8 +471,8 @@ module.exports = {
       }
 
       return send(
-        "❌ Ship Card তৈরি করতে সমস্যা হয়েছে!\n" +
-        (error.message || "Unknown error")
+        "❌ ᴇʀʀᴏʀ ᴄʀᴇᴀᴛɪɴɢ sʜɪᴘ ᴄᴀʀᴅ!\n" +
+        (error.message || "ᴜɴᴋɴᴏᴡɴ ᴇʀʀᴏʀ")
       );
     }
   }
